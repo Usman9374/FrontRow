@@ -1,9 +1,14 @@
 // The running selection beside the map: seats and standing tickets, a total that counts
-// up, and the way on to checkout (phase 4).
+// up, and the way on to checkout: POST /holds, then /checkout/:holdId.
 
 import { AnimatePresence, motion } from 'motion/react'
+import { useState } from 'react'
+import { useNavigate } from 'react-router'
+import { bookingApi } from '@/api/booking'
+import { ApiError } from '@/api/client'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
+import { toast } from '@/components/toasts'
 import type { TierKey } from '@/components/tiers'
 import { cn } from '@/lib/cn'
 import { formatPrice } from '@/lib/format'
@@ -11,21 +16,63 @@ import { dur, springPop } from '@/motion/tokens'
 import { CountUp } from '@/motion/primitives'
 import { useReducedMotion } from '@/motion/useReducedMotion'
 import { MAX_PER_ORDER } from './rules'
-import { selectionCount, useSelection } from './selection'
+import { basketKey, selectionCount, useSelection } from './selection'
 
 export function SelectionPanel({
   priceOf,
   className,
+  blocked,
 }: {
   priceOf: (tier: TierKey) => number | undefined
   className?: string
+  /** Why this user can't check out (signed out, wrong role). */
+  blocked?: string | null
 }) {
   const { seats, standing, removeSeat, setStanding, clear } = useSelection()
+  const navigate = useNavigate()
+  const [holding, setHolding] = useState(false)
   const reduced = useReducedMotion()
   const count = selectionCount({ seats, standing })
   const total =
     seats.reduce((n, s) => n + (priceOf(s.tier) ?? 0), 0) +
     standing.reduce((n, s) => n + (priceOf(s.tier) ?? 0) * s.qty, 0)
+
+  /** Hold the seats for 10 minutes, reusing a live hold when the basket hasn't changed. */
+  const toCheckout = async () => {
+    const s = useSelection.getState()
+    const key = basketKey(s)
+    if (s.hold && s.hold.key === key) {
+      navigate(`/checkout/${s.hold.holdId}`)
+      return
+    }
+    s.releaseHold()
+    setHolding(true)
+    try {
+      const hold = await bookingApi.hold({
+        eventId: s.eventId!,
+        seatIds: s.seats.map((x) => x.id),
+        standing: s.standing.map((x) => ({ zoneId: x.zoneId, qty: x.qty })),
+        requestId: crypto.randomUUID(),
+      })
+      s.setHold({
+        holdId: hold.holdId,
+        eventId: hold.eventId,
+        key,
+        seatIds: s.seats.map((x) => x.id),
+      })
+      navigate(`/checkout/${hold.holdId}`)
+    } catch (e) {
+      const err = e as ApiError
+      toast.err(
+        err.code === 'SEAT_TAKEN'
+          ? 'Too slow, someone beat you to it'
+          : 'Could not hold your seats',
+        err.message,
+      )
+    } finally {
+      setHolding(false)
+    }
+  }
 
   const item = {
     initial: reduced ? { opacity: 0 } : { opacity: 0, x: 24, scale: 0.96 },
@@ -99,13 +146,16 @@ export function SelectionPanel({
       <Button
         size="lg"
         className="mt-3 w-full"
-        disabled
-        title="Holding seats and checkout arrive in phase 4"
+        disabled={count === 0 || !!blocked}
+        loading={holding}
+        onClick={toCheckout}
       >
         Continue to checkout <Icon name="arrow" size={18} />
       </Button>
       <p className="mt-2 text-center text-[11px] text-ink-dim">
-        {count > 0 ? 'Seats are not held until checkout.' : 'Up to 6 tickets per order.'}
+        {count > 0
+          ? 'We hold your seats for 10 minutes while you pay.'
+          : 'Up to 6 tickets per order.'}
       </p>
     </section>
   )

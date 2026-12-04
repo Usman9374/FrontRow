@@ -1,6 +1,6 @@
 // /events/:id/seats — the first half of the business transaction: pick your exact seats
 // on the live map. Opens on the 3D overview (when the device can), flies into a stand,
-// then cross-fades to the 2D map zoomed on it. (Holding and checkout follow in phase 4.)
+// then cross-fades to the 2D map zoomed on it. "Continue" holds the seats (POST /holds).
 
 import { AnimatePresence, motion } from 'motion/react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
@@ -61,8 +61,12 @@ export function SeatsPage() {
   useEffect(() => setEvent(id), [id, setEvent])
 
   // When someone else takes a seat in my selection, drop it and say so.
+  // Seats in my own live hold show as held too: those are mine, not someone else's.
   const onChange = useCallback((changes: [string, SeatStatus][], first: boolean) => {
-    const gone = changes.filter(([, s]) => s !== 'available').map(([sid]) => sid)
+    const mine = new Set(useSelection.getState().hold?.seatIds ?? [])
+    const gone = changes
+      .filter(([sid, s]) => s !== 'available' && !mine.has(sid))
+      .map(([sid]) => sid)
     const removed = useSelection.getState().dropSeats(gone)
     if (!removed.length) return
     const labels = removed.map((s) => s.label).join(', ')
@@ -87,6 +91,14 @@ export function SeatsPage() {
   )
 
   const selected = useMemo(() => new Set(sel.seats.map((s) => s.id)), [sel.seats])
+  // My held seats are drawn as my selection, not as someone else's hold.
+  const holdSeats = sel.hold?.eventId === id ? sel.hold.seatIds : null
+  const status = useMemo(() => {
+    if (!holdSeats?.length) return live.status
+    const m = new Map(live.status)
+    for (const sid of holdSeats) if (m.get(sid) === 'held') m.delete(sid)
+    return m
+  }, [live.status, holdSeats])
   const count = selectionCount(sel)
   const room = MAX_PER_ORDER - count
 
@@ -262,7 +274,7 @@ export function SeatsPage() {
                 {lay && live.ready && e ? (
                   <VenueMap
                     layout={lay}
-                    status={live.status}
+                    status={status}
                     zoneCounts={live.zones}
                     priceOf={priceOf}
                     tierName={tierName}
@@ -301,7 +313,7 @@ export function SeatsPage() {
               <Skeleton className="h-48 w-full" />
             )}
           </div>
-          <SelectionPanel priceOf={priceOf} />
+          <SelectionPanel priceOf={priceOf} blocked={pickBlocked} />
           {can3D && lay && seatSpot && (
             <div className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface">
               <div className="flex items-center justify-between px-4 pt-3 pb-2">
