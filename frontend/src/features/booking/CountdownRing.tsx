@@ -16,7 +16,9 @@ export function useHoldClock(
   const [left, setLeft] = useState(() => (Number.isFinite(end) ? end - (Date.now() + offsetMs) : 0))
   const fired = useRef(false)
   const cb = useRef(onExpire)
-  cb.current = onExpire
+  useEffect(() => {
+    cb.current = onExpire
+  })
 
   useEffect(() => {
     fired.current = false
@@ -47,6 +49,7 @@ export function CountdownRing({
   totalMs,
   size = 88,
   paused,
+  pending,
   className,
 }: {
   leftMs: number
@@ -54,14 +57,22 @@ export function CountdownRing({
   size?: number
   /** Stop the alarm once the order is paid. */
   paused?: boolean
+  /** The outcome is unknown (the answer got lost): neutral, no alarm. */
+  pending?: boolean
   className?: string
 }) {
   const reduced = useReducedMotion()
   const r = size / 2 - 5
   const c = 2 * Math.PI * r
   const frac = Math.max(0, Math.min(1, leftMs / totalMs))
-  const urgent = !paused && leftMs < 60_000
-  const color = paused ? 'var(--ok)' : urgent ? 'var(--warn)' : 'var(--brand)'
+  const urgent = !paused && !pending && leftMs < 60_000
+  const color = paused
+    ? 'var(--ok)'
+    : pending
+      ? 'var(--ink-dim)'
+      : urgent
+        ? 'var(--warn)'
+        : 'var(--brand)'
 
   return (
     <div
@@ -108,10 +119,10 @@ export function CountdownRing({
       <span
         className={cn(
           'mono absolute text-lg font-semibold tabular',
-          urgent ? 'text-warn' : paused ? 'text-ok' : 'text-ink',
+          urgent ? 'text-warn' : paused ? 'text-ok' : pending ? 'text-ink-dim' : 'text-ink',
         )}
       >
-        {paused ? '✓' : formatClock(leftMs)}
+        {paused ? '✓' : pending ? '…' : formatClock(leftMs)}
       </span>
     </div>
   )

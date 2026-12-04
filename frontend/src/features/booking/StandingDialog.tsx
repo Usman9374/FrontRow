@@ -33,12 +33,14 @@ export function StandingDialog({
   onConfirm: (qty: number) => void
 }) {
   // The parent keys this dialog by zone, so the stepper starts fresh for each zone.
-  const [qty, setQty] = useState(current || 1)
+  const [picked, setQty] = useState(current || 1)
 
   if (!zone) return <Dialog open={false} onOpenChange={onClose} title="" />
   const cap = count?.capacity ?? zone.capacity
   const left = count?.left ?? cap
   const max = Math.max(0, Math.min(left + current, room + current, MAX_PER_ORDER))
+  // Places can sell out while the dialog is open: never offer more than are left.
+  const qty = Math.max(1, Math.min(picked, max))
   const soldPct = cap ? ((cap - left) / cap) * 100 : 0
   const color = `var(--tier-${zone.tier})`
 
@@ -58,7 +60,7 @@ export function StandingDialog({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!!blocked || max === 0 || qty < 1} onClick={() => onConfirm(qty)}>
+          <Button disabled={!!blocked || max === 0} onClick={() => onConfirm(qty)}>
             {current ? 'Update' : 'Add'} {qty} ticket{qty === 1 ? '' : 's'}
           </Button>
         </>
@@ -99,7 +101,7 @@ export function StandingDialog({
           size="icon"
           aria-label="One fewer"
           disabled={qty <= 1}
-          onClick={() => setQty((q) => Math.max(1, q - 1))}
+          onClick={() => setQty(Math.max(1, qty - 1))}
         >
           <span className="text-xl leading-none">−</span>
         </Button>
@@ -111,7 +113,7 @@ export function StandingDialog({
           size="icon"
           aria-label="One more"
           disabled={qty >= max}
-          onClick={() => setQty((q) => Math.min(max, q + 1))}
+          onClick={() => setQty(Math.min(max, qty + 1))}
         >
           <span className="text-xl leading-none">+</span>
         </Button>

@@ -18,36 +18,36 @@ import { useReducedMotion } from '@/motion/useReducedMotion'
 import { MAX_PER_ORDER } from './rules'
 import { basketKey, selectionCount, useSelection } from './selection'
 
-export function SelectionPanel({
-  priceOf,
-  className,
-  blocked,
-}: {
-  priceOf: (tier: TierKey) => number | undefined
-  className?: string
-  /** Why this user can't check out (signed out, wrong role). */
-  blocked?: string | null
-}) {
-  const { seats, standing, removeSeat, setStanding, clear } = useSelection()
-  const navigate = useNavigate()
-  const [holding, setHolding] = useState(false)
-  const reduced = useReducedMotion()
+/** Count and total of the current selection. */
+function useBasket(priceOf: (tier: TierKey) => number | undefined) {
+  const seats = useSelection((s) => s.seats)
+  const standing = useSelection((s) => s.standing)
   const count = selectionCount({ seats, standing })
   const total =
     seats.reduce((n, s) => n + (priceOf(s.tier) ?? 0), 0) +
     standing.reduce((n, s) => n + (priceOf(s.tier) ?? 0) * s.qty, 0)
+  return { count, total }
+}
 
-  /** Hold the seats for 10 minutes, reusing a live hold when the basket hasn't changed. */
+/** Hold the seats for 10 minutes (POST /holds), reusing a live hold when the basket hasn't changed. */
+function useToCheckout() {
+  const navigate = useNavigate()
+  const [holding, setHolding] = useState(false)
   const toCheckout = async () => {
     const s = useSelection.getState()
     const key = basketKey(s)
-    if (s.hold && s.hold.key === key) {
-      navigate(`/checkout/${s.hold.holdId}`)
-      return
-    }
-    s.releaseHold()
     setHolding(true)
     try {
+      // Reuse the hold only while the server still has it ACTIVE (it may have run out).
+      if (s.hold && s.hold.key === key) {
+        const live = await bookingApi.getHold(s.hold.holdId).catch(() => null)
+        if (live?.status === 'ACTIVE') {
+          navigate(`/checkout/${live.holdId}`)
+          return
+        }
+        s.setHold(null)
+      }
+      s.releaseHold()
       const hold = await bookingApi.hold({
         eventId: s.eventId!,
         seatIds: s.seats.map((x) => x.id),
@@ -73,6 +73,23 @@ export function SelectionPanel({
       setHolding(false)
     }
   }
+  return { holding, toCheckout }
+}
+
+export function SelectionPanel({
+  priceOf,
+  className,
+  blocked,
+}: {
+  priceOf: (tier: TierKey) => number | undefined
+  className?: string
+  /** Why this user can't check out (signed out, wrong role). */
+  blocked?: string | null
+}) {
+  const { seats, standing, removeSeat, setStanding, clear } = useSelection()
+  const reduced = useReducedMotion()
+  const { count, total } = useBasket(priceOf)
+  const { holding, toCheckout } = useToCheckout()
 
   const item = {
     initial: reduced ? { opacity: 0 } : { opacity: 0, x: 24, scale: 0.96 },
@@ -158,6 +175,49 @@ export function SelectionPanel({
           : 'Up to 6 tickets per order.'}
       </p>
     </section>
+  )
+}
+
+/**
+ * Phones and tablets: the selection panel sits below the map, out of reach while you pick.
+ * This bar keeps the count, total and Continue on screen, above the bottom tab bar.
+ */
+export function MobileSelectionBar({
+  priceOf,
+  blocked,
+}: {
+  priceOf: (tier: TierKey) => number | undefined
+  blocked?: string | null
+}) {
+  const reduced = useReducedMotion()
+  const { count, total } = useBasket(priceOf)
+  const { holding, toCheckout } = useToCheckout()
+  return (
+    <AnimatePresence>
+      {count > 0 && (
+        <motion.div
+          className="glass fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t border-line/70 md:bottom-0 lg:hidden"
+          initial={reduced ? { opacity: 0 } : { y: '100%' }}
+          animate={reduced ? { opacity: 1 } : { y: 0 }}
+          exit={reduced ? { opacity: 0 } : { y: '100%' }}
+          transition={reduced ? { duration: dur.base } : springPop}
+        >
+          <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs text-ink-dim">
+                {count} ticket{count === 1 ? '' : 's'} selected
+              </p>
+              <p className="mono text-lg leading-tight font-semibold">
+                Rs <CountUp value={Math.round(total / 100)} duration={0.5} running />
+              </p>
+            </div>
+            <Button disabled={!!blocked} loading={holding} onClick={toCheckout}>
+              Continue <Icon name="arrow" size={16} />
+            </Button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }
 

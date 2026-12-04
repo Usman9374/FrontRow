@@ -78,11 +78,13 @@ export const useMyTickets = () => {
   })
 }
 
-export const useTicket = (code: string) =>
-  useQuery({
-    queryKey: ['ticket', code],
+export const useTicket = (code: string) => {
+  const userId = useSession((s) => s.user?.id)
+  return useQuery({
+    queryKey: ['ticket', code, userId],
     queryFn: ({ signal }) => bookingApi.ticket(code, signal),
   })
+}
 
 export const useMyBookings = () => {
   const userId = useSession((s) => s.user?.id)
@@ -99,6 +101,7 @@ export function useCancelBooking() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['bookings'] })
       void qc.invalidateQueries({ queryKey: ['tickets'] })
+      void qc.invalidateQueries({ queryKey: ['ticket'] })
       void qc.invalidateQueries({ queryKey: ['event'] })
     },
   })

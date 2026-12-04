@@ -94,7 +94,12 @@ export function CheckoutPage() {
   }, [phase])
 
   // Made when checkout starts; the same id for every submit and retry of this hold.
-  const requestId = useMemo(() => requestIdFor(holdId), [holdId])
+  // Only an IDEMPOTENCY_CONFLICT (the id was used for a different order) mints a new one.
+  const [idRound, setIdRound] = useState(0)
+  const requestId = useMemo(() => {
+    void idRound // a new round has forgotten the old id, so this makes a fresh one
+    return requestIdFor(holdId)
+  }, [holdId, idRound])
 
   const form = useForm<Attendee>({
     resolver: zodResolver(Attendee),
@@ -103,6 +108,17 @@ export function CheckoutPage() {
 
   const h = hold.data
   const active = h?.status === 'ACTIVE'
+  const holdGone =
+    (hold.isError && (hold.error as ApiError).status === 404) ||
+    (!!h && !active && phase !== 'done' && phase !== 'declined')
+
+  // A hold that has ended can't be reused: forget it so "Continue" on the map makes a new one.
+  useEffect(() => {
+    if (!holdGone) return
+    const sel = useSelection.getState()
+    if (sel.hold?.holdId === holdId) sel.setHold(null)
+    forgetRequestId(holdId)
+  }, [holdGone, holdId])
   const eventId = h?.eventId
   const leftMs = useHoldClock(active ? h.holdUntil : undefined, h?.clockOffset ?? 0, () => {
     if (phase !== 'form' && phase !== 'failed') return // the server decides once we've paid
@@ -168,6 +184,11 @@ export function CheckoutPage() {
         return
       }
       setFailure(err)
+      if (err.code === 'IDEMPOTENCY_CONFLICT') {
+        // That id belongs to a different order: start a fresh one so Pay works again.
+        forgetRequestId(holdId)
+        setIdRound((n) => n + 1)
+      }
       if (
         err.code === 'PAYMENT_DECLINED' ||
         err.code === 'HOLD_EXPIRED' ||
@@ -215,10 +236,22 @@ export function CheckoutPage() {
 
   // ── Render ───────────────────────────────────────────────────────────────────────
 
-  if (hold.isError || (h && !active && phase !== 'done' && phase !== 'declined')) {
+  if (hold.isError && !holdGone) {
+    return (
+      <Container size="3xl" className="pt-12">
+        <ErrorState
+          title="Couldn’t load your checkout"
+          body={(hold.error as Error).message}
+          action={<Button onClick={() => void hold.refetch()}>Try again</Button>}
+        />
+      </Container>
+    )
+  }
+
+  if (holdGone) {
     const status = h?.status
     return (
-      <Container className="max-w-3xl pt-12">
+      <Container size="3xl" className="pt-12">
         <ErrorState
           title={
             status === 'CONVERTED'
@@ -251,10 +284,10 @@ export function CheckoutPage() {
   const step = phase === 'done' ? 3 : 2
 
   return (
-    <Container className="max-w-6xl pt-6 pb-28 md:pb-12">
+    <Container size="6xl" className="pt-6 pb-28 md:pb-12">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          {h && phase !== 'done' && (
+          {h && (phase === 'form' || phase === 'failed') && (
             <button
               type="button"
               onClick={changeSeats}
@@ -325,7 +358,11 @@ export function CheckoutPage() {
                             ? 'This request id was already used'
                             : 'Booking failed'
                         }
-                        body={failure?.message}
+                        body={
+                          failure?.code === 'IDEMPOTENCY_CONFLICT'
+                            ? `${failure.message} We’ve made a new request id for this order, so you can pay again.`
+                            : failure?.message
+                        }
                         action={
                           <Button variant="outline" onClick={() => setPhase('form')}>
                             Back to the form
@@ -602,7 +639,7 @@ function Summary({
             leftMs={phase === 'declined' ? 0 : leftMs}
             totalMs={HOLD_MS}
             size={76}
-            paused={phase === 'timeout'}
+            pending={phase === 'timeout'}
           />
           <div className="min-w-0">
             <p className="text-xs text-ink-dim">
