@@ -184,13 +184,45 @@ export type DbEvent = Event & {
   soldPct: number
 }
 
+/** Events that already happened: not listed, but their pages, tickets and reviews stay. */
+const pastSeeds: EventSeed[] = [
+  ['Multan Sultans vs Quetta Gladiators', 'PSL league match', 'cricket', 1, -9, 19, 0.93],
+  ['Winter Jazz at Alhamra', 'A night of standards and new sounds', 'concert', 3, -20, 20, 0.97],
+]
+
 export function buildSeedEvents(): DbEvent[] {
-  return eventSeeds.map(([title, subtitle, category, venueId, days, hour, soldPct], i) => {
+  const upcoming = eventSeeds.map(
+    ([title, subtitle, category, venueId, days, hour, soldPct], i) => {
+      const venue = seedVenues.find((v) => v.id === venueId)!
+      const tiers = tierSets[venue.kind]
+      const prices = tiers.map((t) => t.price)
+      return {
+        id: 101 + i,
+        organizerId: 2,
+        title,
+        subtitle,
+        category,
+        city: venue.city,
+        venueId,
+        venueName: venue.name,
+        venueKind: venue.kind,
+        startsAt: startsAt(days, hour),
+        status: 'PUBLISHED',
+        posterHue: (i * 47 + 12) % 360,
+        tiers,
+        priceFrom: Math.min(...prices),
+        priceTo: Math.max(...prices),
+        capacity: venue.capacity,
+        seatsLeft: Math.round(venue.capacity * (1 - soldPct)),
+        soldPct,
+      } satisfies DbEvent
+    },
+  )
+  const past = pastSeeds.map(([title, subtitle, category, venueId, days, hour, soldPct], i) => {
     const venue = seedVenues.find((v) => v.id === venueId)!
-    const tiers = tierSets[venue.kind]
-    const prices = tiers.map((t) => t.price)
+    const prices = tierSets[venue.kind].map((t) => t.price)
     return {
-      id: 101 + i,
+      id: 91 + i,
       organizerId: 2,
       title,
       subtitle,
@@ -200,14 +232,15 @@ export function buildSeedEvents(): DbEvent[] {
       venueName: venue.name,
       venueKind: venue.kind,
       startsAt: startsAt(days, hour),
-      status: 'PUBLISHED',
-      posterHue: (i * 47 + 12) % 360,
-      tiers,
+      status: 'COMPLETED',
+      posterHue: (i * 83 + 200) % 360,
+      tiers: tierSets[venue.kind],
       priceFrom: Math.min(...prices),
       priceTo: Math.max(...prices),
       capacity: venue.capacity,
       seatsLeft: Math.round(venue.capacity * (1 - soldPct)),
       soldPct,
-    }
+    } satisfies DbEvent
   })
+  return [...upcoming, ...past]
 }

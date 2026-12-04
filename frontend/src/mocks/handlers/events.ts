@@ -61,7 +61,8 @@ export const eventHandlers = [
   http.get('/api/events/:id', async ({ params }) => {
     await latency()
     const e = db.events.find((x) => x.id === Number(params.id))
-    if (!e || e.status !== 'PUBLISHED')
+    // Completed events keep their page (tickets and reviews link to it); drafts stay hidden.
+    if (!e || (e.status !== 'PUBLISHED' && e.status !== 'COMPLETED'))
       return apiError(404, 'NOT_FOUND', 'That event does not exist.')
     return HttpResponse.json(publicEvent(e))
   }),

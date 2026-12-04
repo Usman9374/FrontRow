@@ -155,3 +155,173 @@ export const SeatStatusResponse = z.object({
   zones: z.record(z.string(), z.object({ left: z.number().int(), capacity: z.number().int() })),
 })
 export type SeatStatusResponse = z.infer<typeof SeatStatusResponse>
+
+// ── Booking (phase 4): holds, checkout, bookings, tickets ────────────────────────────
+
+export const EventSummary = z.object({
+  id: z.number(),
+  title: z.string(),
+  subtitle: z.string(),
+  category: Category,
+  startsAt: z.string(),
+  venueName: z.string(),
+  city: z.string(),
+  posterHue: z.number(),
+  status: Event.shape.status,
+})
+export type EventSummary = z.infer<typeof EventSummary>
+
+export const HoldItem = z.object({
+  /** null for standing tickets. */
+  seatId: z.string().nullable(),
+  seatLabel: z.string().nullable(),
+  row: z.string().nullable(),
+  zoneId: z.string(),
+  zoneName: z.string(),
+  tierKey: TierKey,
+  tierName: z.string(),
+  qty: z.number().int().positive(),
+  /** Paisa. */
+  unitPrice: z.number().int().nonnegative(),
+})
+export type HoldItem = z.infer<typeof HoldItem>
+
+export const Hold = z.object({
+  holdId: z.string(),
+  requestId: z.string(),
+  eventId: z.number(),
+  status: z.enum(['ACTIVE', 'RELEASED', 'EXPIRED', 'CONVERTED']),
+  holdUntil: z.string(),
+  /** The server's clock when it answered, so the countdown can correct for drift. */
+  serverNow: z.string(),
+  items: z.array(HoldItem),
+  subtotal: z.number().int(),
+  event: EventSummary,
+})
+export type Hold = z.infer<typeof Hold>
+
+export const PromoResult = z.object({
+  code: z.string(),
+  kind: z.enum(['PERCENT', 'FIXED']),
+  amount: z.number(),
+  discount: z.number().int(),
+})
+export type PromoResult = z.infer<typeof PromoResult>
+
+export const Attendee = z.object({
+  fullName: z.string().trim().min(2, 'Enter the attendee’s full name.').max(80),
+  email: z.email('Enter a valid email address.'),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^(\+92|0)3\d{9}$/, 'Use a Pakistani mobile number, e.g. 03001234567.'),
+})
+export type Attendee = z.infer<typeof Attendee>
+
+export const PaymentToken = z.enum(['tok_ok', 'tok_decline', 'tok_timeout'])
+export type PaymentToken = z.infer<typeof PaymentToken>
+
+export const BookingBody = z.object({
+  clientRequestId: z.string(),
+  holdId: z.string(),
+  eventId: z.number(),
+  attendee: Attendee,
+  promoCode: z.string().nullable(),
+  paymentToken: PaymentToken,
+})
+export type BookingBody = z.infer<typeof BookingBody>
+
+export const Ticket = z.object({
+  id: z.number(),
+  code: z.string(),
+  bookingId: z.number(),
+  bookingRef: z.string(),
+  status: z.enum(['VALID', 'USED', 'CANCELLED']),
+  seatLabel: z.string().nullable(),
+  row: z.string().nullable(),
+  zoneName: z.string(),
+  tierKey: TierKey,
+  tierName: z.string(),
+  price: z.number(),
+  holderName: z.string(),
+  issuedAt: z.string(),
+  usedAt: z.string().nullable(),
+  qrPayload: z.string(),
+  event: EventSummary,
+})
+export type Ticket = z.infer<typeof Ticket>
+
+export const Booking = z.object({
+  id: z.number(),
+  ref: z.string(),
+  clientRequestId: z.string(),
+  status: z.enum(['CONFIRMED', 'CANCELLED']),
+  eventId: z.number(),
+  event: EventSummary,
+  attendee: Attendee,
+  items: z.array(HoldItem),
+  subtotal: z.number(),
+  discount: z.number(),
+  total: z.number(),
+  promoCode: z.string().nullable(),
+  createdAt: z.string(),
+  cancelledAt: z.string().nullable(),
+  canCancel: z.boolean(),
+  cancelBlockedReason: z.string().nullable(),
+  tickets: z.array(Ticket),
+  /** true when this is the saved result of an earlier request with the same id. */
+  replayed: z.boolean(),
+})
+export type Booking = z.infer<typeof Booking>
+
+export const BookingList = z.object({ items: z.array(Booking) })
+export const TicketList = z.object({ items: z.array(Ticket) })
+
+// ── Reviews (MongoDB `reviews` collection) ──────────────────────────────────────────
+
+export const ReviewBody = z.object({
+  rating: z.number().int().min(1, 'Pick a star rating.').max(5),
+  title: z.string().trim().min(3, 'Give it a short title (3+ characters).').max(80),
+  body: z.string().trim().min(10, 'Say a little more (10+ characters).').max(1000),
+  tags: z.array(z.string().trim().min(1).max(20)).max(5).default([]),
+})
+export type ReviewBody = z.input<typeof ReviewBody>
+
+export const Review = z.object({
+  _id: z.string(),
+  eventId: z.number(),
+  userId: z.number(),
+  userName: z.string(),
+  rating: z.number(),
+  title: z.string(),
+  body: z.string(),
+  tags: z.array(z.string()),
+  createdAt: z.string(),
+})
+export type Review = z.infer<typeof Review>
+
+export const ReviewList = z.object({
+  items: z.array(Review),
+  count: z.number(),
+  average: z.number(),
+  breakdown: z.array(z.number()).length(5),
+  canReview: z.boolean(),
+  reason: z.string().nullable(),
+})
+export type ReviewList = z.infer<typeof ReviewList>
+
+// ── Audit log (admin) ────────────────────────────────────────────────────────────────
+
+export const AuditRow = z.object({
+  id: z.number(),
+  actorId: z.number().nullable(),
+  actorName: z.string(),
+  action: z.string(),
+  entity: z.string(),
+  entityId: z.string().nullable(),
+  clientRequestId: z.string().nullable(),
+  details: z.string(),
+  createdAt: z.string(),
+})
+export type AuditRow = z.infer<typeof AuditRow>
+export const AuditList = z.object({ items: z.array(AuditRow) })

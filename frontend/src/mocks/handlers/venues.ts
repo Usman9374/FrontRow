@@ -6,12 +6,17 @@ import { venueLayouts } from '../seed'
 
 const findEvent = (id: unknown) =>
   db.events.find((e) => e.id === Number(id) && e.status === 'PUBLISHED')
+/** The layout stays readable after the event, for its page and tickets. */
+const findListedEvent = (id: unknown) =>
+  db.events.find(
+    (e) => e.id === Number(id) && (e.status === 'PUBLISHED' || e.status === 'COMPLETED'),
+  )
 
 export const venueHandlers = [
   // Real backend: a hierarchical query VENUES → ZONES → SEATS, cached per venue.
   http.get('/api/events/:id/layout', async ({ params }) => {
     await latency()
-    const e = findEvent(params.id)
+    const e = findListedEvent(params.id)
     if (!e) return apiError(404, 'NOT_FOUND', 'That event does not exist.')
     const layout = venueLayouts[e.venueId]
     if (!layout) return apiError(404, 'NO_LAYOUT', 'This venue has no seat map yet.')

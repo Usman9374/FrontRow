@@ -4,6 +4,7 @@
 
 import type { SeatStatus, VenueLayout, Zone } from '@/features/venue/types'
 import { db } from './db'
+import { ledgerClaims } from './ledger'
 import { venueLayouts } from './seed'
 
 export interface EventSeatState {
@@ -13,6 +14,8 @@ export interface EventSeatState {
   /** Only non-available seats are stored (EVENT_SEATS rows that aren't AVAILABLE). */
   status: Map<string, Exclude<SeatStatus, 'available'>>
   held: Set<string>
+  /** Held by a real customer's hold (POST /holds): the ticker never touches these. */
+  reserved: Set<string>
   standingSold: Map<string, number>
   /** Change log for delta polling: [version, seatId, status]. */
   changes: [number, string, SeatStatus][]
@@ -55,6 +58,7 @@ function init(eventId: number): EventSeatState | null {
     version: 1,
     status: new Map(),
     held: new Set(),
+    reserved: new Set(),
     standingSold: new Map(),
     changes: [],
     lastSeen: Date.now(),
@@ -90,6 +94,23 @@ function init(eventId: number): EventSeatState | null {
     }
   })
 
+  // Re-apply real holds and bookings kept in the ledger (they survive a reload).
+  const claims = ledgerClaims(eventId)
+  for (const id of claims.sold) {
+    st.status.set(id, 'sold')
+    st.held.delete(id)
+  }
+  for (const id of claims.held) {
+    st.status.set(id, 'held')
+    st.held.add(id)
+    st.reserved.add(id)
+  }
+  for (const [zoneId, qty] of claims.standing) {
+    const z = layout.zones.find((x) => x.id === zoneId)
+    if (z)
+      st.standingSold.set(zoneId, Math.min(z.capacity, (st.standingSold.get(zoneId) ?? 0) + qty))
+  }
+
   states.set(eventId, st)
   syncEvent(st)
   return st
@@ -118,7 +139,7 @@ export function zoneCounts(st: EventSeatState) {
 }
 
 /** Keep the listing's "seats left" in step with the seat map. */
-function syncEvent(st: EventSeatState) {
+export function syncEvent(st: EventSeatState) {
   const event = db.events.find((e) => e.id === st.eventId)
   if (!event) return
   const counts = zoneCounts(st)
@@ -174,7 +195,7 @@ function tick() {
     const n = 1 + Math.floor(rand() * 4)
     for (let i = 0; i < n; i++) {
       const roll = rand()
-      const heldIds = [...st.held]
+      const heldIds = [...st.held].filter((id) => !st.reserved.has(id))
       if (roll < 0.55 || !heldIds.length) {
         const id = randomAvailable(st, rand)
         if (id) setSeat(st, id, 'held')
@@ -201,11 +222,14 @@ declare global {
   interface Window {
     __frontrow?: {
       takeSeat: (eventId: number, seatId: string, status?: 'held' | 'sold') => boolean
+      /** Make every active hold run out in `seconds` (to demo the amber countdown and expiry). */
+      shortenHolds?: (seconds: number) => number
     }
   }
 }
 
 window.__frontrow = {
+  ...window.__frontrow,
   takeSeat(eventId, seatId, status = 'sold') {
     const st = seatState(eventId)
     if (!st) return false
