@@ -7,7 +7,8 @@ import { springSoft } from '@/motion/tokens'
 export interface TabItem {
   value: string
   label: ReactNode
-  content: ReactNode
+  /** Leave out to use the tabs as a segmented switch. */
+  content?: ReactNode
 }
 
 /** Tabs whose active pill slides between triggers (shared layout). */
@@ -46,11 +47,13 @@ export function Tabs({
           </RTabs.Trigger>
         ))}
       </RTabs.List>
-      {items.map((it) => (
-        <RTabs.Content key={it.value} value={it.value} className="mt-4 outline-none">
-          {it.content}
-        </RTabs.Content>
-      ))}
+      {items
+        .filter((it) => it.content !== undefined)
+        .map((it) => (
+          <RTabs.Content key={it.value} value={it.value} className="mt-4 outline-none">
+            {it.content}
+          </RTabs.Content>
+        ))}
     </RTabs.Root>
   )
 }
