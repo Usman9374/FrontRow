@@ -186,8 +186,9 @@ function UserMenu() {
           <Popover.Close asChild>
             <button
               onClick={async () => {
-                // Leave the page first, so a guarded page doesn't bounce to /login on the way out.
-                navigate('/')
+                // Leave the page first (and wait for it), so a guarded page doesn't bounce to
+                // /login on the way out.
+                await navigate('/')
                 resetClientState()
                 await signOut()
                 toast.ok('Signed out', 'See you at the next event.')

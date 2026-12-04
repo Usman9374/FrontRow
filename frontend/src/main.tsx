@@ -14,10 +14,22 @@ async function startMocks() {
   await worker.start({ onUnhandledFrame: 'bypass', quiet: true })
 }
 
-startMocks().then(() => {
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  )
-})
+// Render even if the mock API couldn't start (a blocked service worker, a private window
+// in some browsers): pages then show their own error states instead of a blank screen.
+startMocks()
+  .catch((e: unknown) => {
+    console.error('[mocks] The mock API failed to start, so /api calls will fail.', e)
+    void import('./components/toasts').then(({ toast }) =>
+      toast.err(
+        'The demo API didn’t start',
+        'Reload the page. If it keeps happening, allow service workers for this site.',
+      ),
+    )
+  })
+  .finally(() => {
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    )
+  })
