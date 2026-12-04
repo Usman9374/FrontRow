@@ -1,4 +1,6 @@
+import type { ComponentType } from 'react'
 import { createBrowserRouter } from 'react-router'
+import type { Role } from '@/api/schemas'
 import { RouteError } from '@/pages/errors/RouteError'
 import { LoginPage, RegisterPage } from '@/pages/auth/AuthPages'
 import { UiKitPage } from '@/pages/dev/UiKitPage'
@@ -7,9 +9,34 @@ import { NotFoundPage } from '@/pages/errors/ForbiddenPage'
 import { LandingPage } from '@/pages/landing/LandingPage'
 import { EventPage } from '@/pages/event/EventPage'
 import { FavouritesPage } from '@/pages/favourites/FavouritesPage'
-import { AdminPage, GatePage, StudioPage } from '@/pages/placeholders/RolePages'
+import { AdminPage, GatePage } from '@/pages/placeholders/RolePages'
 import { RequireRole } from './guards'
 import { RootLayout } from './RootLayout'
+
+/** A lazily loaded page behind a role guard. */
+function guarded<M>(roles: Role[], load: () => Promise<M>, pick: (m: M) => ComponentType) {
+  return () =>
+    load().then((m) => {
+      const Page = pick(m)
+      return {
+        Component: () => (
+          <RequireRole roles={roles}>
+            <Page />
+          </RequireRole>
+        ),
+      }
+    })
+}
+
+const STUDIO: Role[] = ['ORGANIZER', 'ADMIN']
+const studioRoutes = [
+  { path: '/studio', lazy: guarded(STUDIO, () => import('@/pages/studio/StudioDashboard'), (m) => m.StudioDashboard) },
+  { path: '/studio/reports', lazy: guarded(STUDIO, () => import('@/pages/studio/ReportsPage'), (m) => m.ReportsPage) },
+  { path: '/studio/events', lazy: guarded(STUDIO, () => import('@/pages/studio/StudioEventsPage'), (m) => m.StudioEventsPage) },
+  { path: '/studio/events/new', lazy: guarded(STUDIO, () => import('@/pages/studio/EventFormPage'), (m) => m.EventFormPage) },
+  { path: '/studio/events/:id/edit', lazy: guarded(STUDIO, () => import('@/pages/studio/EventFormPage'), (m) => m.EventFormPage) },
+  { path: '/studio/events/:id/bookings', lazy: guarded(STUDIO, () => import('@/pages/studio/EventBookingsPage'), (m) => m.EventBookingsPage) },
+]
 
 export const router = createBrowserRouter([
   {
@@ -79,14 +106,8 @@ export const router = createBrowserRouter([
           </RequireRole>
         ),
       },
-      {
-        path: '/studio',
-        element: (
-          <RequireRole roles={['ORGANIZER', 'ADMIN']}>
-            <StudioPage />
-          </RequireRole>
-        ),
-      },
+      // Studio pages (and recharts) load on demand.
+      ...studioRoutes,
       {
         path: '/gate',
         element: (

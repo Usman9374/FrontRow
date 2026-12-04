@@ -87,6 +87,7 @@ export function EventPage() {
         {e ? (
           <Poster
             hue={e.posterHue}
+            image={e.posterUrl}
             category={e.category}
             layoutId={reduced ? undefined : `poster-${e.id}`}
           />

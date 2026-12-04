@@ -20,11 +20,17 @@ export function Poster({
   category,
   layoutId,
   className,
+  image,
+  compact,
 }: {
   hue: number
   category: Category
   layoutId?: string
   className?: string
+  /** An uploaded poster; drawn over the generated one. */
+  image?: string | null
+  /** Thumbnail: no category chip. */
+  compact?: boolean
 }) {
   return (
     <motion.div
@@ -55,12 +61,15 @@ export function Poster({
           />
         ))}
       </svg>
-      <div className="absolute top-3 left-3">
-        <span className="glass inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-ink">
-          <Icon name={CATEGORY[category].icon} size={14} />
-          {CATEGORY[category].label}
-        </span>
-      </div>
+      {image && <img src={image} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+      {!compact && (
+        <div className="absolute top-3 left-3">
+          <span className="glass inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-ink">
+            <Icon name={CATEGORY[category].icon} size={14} />
+            {CATEGORY[category].label}
+          </span>
+        </div>
+      )}
     </motion.div>
   )
 }
@@ -118,6 +127,7 @@ export function EventCard({
         <div className={row ? 'w-36 shrink-0 sm:w-56' : 'aspect-[16/10]'}>
           <Poster
             hue={event.posterHue}
+            image={event.posterUrl}
             category={event.category}
             layoutId={reduced ? undefined : `poster-${event.id}`}
           />

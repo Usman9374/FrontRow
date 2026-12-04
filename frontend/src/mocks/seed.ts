@@ -199,8 +199,9 @@ const DAY_MS = 86_400_000
 function seedDetails(title: string, subtitle: string, start: string) {
   const s = new Date(start).getTime()
   const now = Date.now()
-  // Sales opened 60 days before the event, but at least 14 days ago, so every event has history.
-  const saleStart = Math.min(s - 60 * DAY_MS, now - 14 * DAY_MS)
+  // Sales opened 90 days before the event, and at least 75 days ago, so every event has
+  // enough history for the dashboard's "vs previous period" comparisons.
+  const saleStart = Math.min(s - 90 * DAY_MS, now - 75 * DAY_MS)
   return {
     description: `${subtitle}. ${title} — doors open an hour before the start. Bring your QR ticket; it is scanned at the gate.`,
     endsAt: new Date(s + 3 * 3_600_000).toISOString(),
