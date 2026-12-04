@@ -11,10 +11,13 @@ export type CameraState = 'off' | 'starting' | 'on' | 'denied' | 'unavailable'
 /** Same code again within this window is ignored, so one held-up ticket isn't scanned twice. */
 const REPEAT_MS = 3000
 
-export function useQrScanner(onCode: (code: string) => void) {
+/** `onCode` returns false when it couldn't take the code yet (a scan is in flight), so it's tried again. */
+export function useQrScanner(onCode: (code: string) => boolean | void) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [state, setState] = useState<CameraState>('off')
   const stream = useRef<MediaStream | null>(null)
+  /** Bumped by every start/stop and on unmount, so a camera that opens late is closed again. */
+  const gen = useRef(0)
   const last = useRef<{ code: string; at: number } | null>(null)
   const cb = useRef(onCode)
   useEffect(() => {
@@ -22,6 +25,7 @@ export function useQrScanner(onCode: (code: string) => void) {
   }, [onCode])
 
   const stop = useCallback(() => {
+    gen.current++
     stream.current?.getTracks().forEach((t) => t.stop())
     stream.current = null
     setState((s) => (s === 'on' || s === 'starting' ? 'off' : s))
@@ -29,12 +33,20 @@ export function useQrScanner(onCode: (code: string) => void) {
 
   const start = useCallback(async () => {
     if (!navigator.mediaDevices?.getUserMedia) return setState('unavailable')
+    const mine = ++gen.current
     setState('starting')
     try {
-      stream.current = await navigator.mediaDevices.getUserMedia({
+      const media = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
         audio: false,
       })
+      if (mine !== gen.current) {
+        // Stopped or left the page while the permission prompt was open.
+        media.getTracks().forEach((t) => t.stop())
+        return
+      }
+      stream.current?.getTracks().forEach((t) => t.stop())
+      stream.current = media
       const v = videoRef.current
       if (v) {
         v.srcObject = stream.current
@@ -42,6 +54,7 @@ export function useQrScanner(onCode: (code: string) => void) {
       }
       setState('on')
     } catch (e) {
+      if (mine !== gen.current) return
       setState(e instanceof DOMException && e.name === 'NotAllowedError' ? 'denied' : 'unavailable')
     }
   }, [])
@@ -54,8 +67,14 @@ export function useQrScanner(onCode: (code: string) => void) {
     const canvas = document.createElement('canvas')
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     const Native = (window as unknown as { BarcodeDetector?: DetectorCtor }).BarcodeDetector
-    const native = Native ? new Native({ formats: ['qr_code'] }) : null
-    const jsqr = native ? null : import('jsqr').then((m) => m.default)
+    let native: Detector | null = null
+    try {
+      native = Native ? new Native({ formats: ['qr_code'] }) : null
+    } catch {
+      native = null // no QR support in this build: use jsQR
+    }
+    let jsqr = native ? null : import('jsqr').then((m) => m.default)
+    let nativeFailures = 0
 
     const tick = async () => {
       const v = videoRef.current
@@ -65,8 +84,10 @@ export function useQrScanner(onCode: (code: string) => void) {
       }
       let found: string | null = null
       try {
-        if (native) found = (await native.detect(v))[0]?.rawValue ?? null
-        else if (ctx && jsqr) {
+        if (native) {
+          found = (await native.detect(v))[0]?.rawValue ?? null
+          nativeFailures = 0
+        } else if (ctx && jsqr) {
           const w = Math.min(640, v.videoWidth)
           const h = Math.round((v.videoHeight / v.videoWidth) * w)
           canvas.width = w
@@ -78,13 +99,18 @@ export function useQrScanner(onCode: (code: string) => void) {
               ?.data ?? null
         }
       } catch {
-        /* a bad frame: try the next one */
+        // A bad frame: try the next one. A detector that keeps failing hands over to jsQR.
+        if (native && ++nativeFailures > 10) {
+          native = null
+          jsqr = import('jsqr').then((m) => m.default)
+        }
       }
       if (found) {
         const now = Date.now()
-        if (!last.current || last.current.code !== found || now - last.current.at > REPEAT_MS)
-          cb.current(found)
-        last.current = { code: found, at: now }
+        const repeat =
+          last.current && last.current.code === found && now - last.current.at <= REPEAT_MS
+        if (repeat) last.current = { code: found, at: now }
+        else if (cb.current(found) !== false) last.current = { code: found, at: now }
       }
       if (alive) timer = window.setTimeout(tick, 160)
     }

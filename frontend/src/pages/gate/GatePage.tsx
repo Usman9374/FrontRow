@@ -94,9 +94,10 @@ function Scanner({ eventId }: { eventId: number }) {
   const [shown, setShown] = useState<(ScanResponse & { key: number }) | null>(null)
 
   const send = useCallback(
-    (raw: string) => {
+    (raw: string): boolean => {
       const value = raw.trim()
-      if (!value || scan.isPending) return
+      if (!value) return true
+      if (scan.isPending) return false // busy: the camera tries this code again shortly
       scan.mutate(value, {
         onSuccess: (r) => setShown({ ...r, key: Date.now() }),
         onError: (e) =>
@@ -105,11 +106,23 @@ function Scanner({ eventId }: { eventId: number }) {
             e instanceof ApiError ? e.message : 'Check the connection and try again.',
           ),
       })
+      return true
     },
     [scan],
   )
   const cam = useQrScanner(send)
   const dismiss = useCallback(() => setShown(null), [])
+
+  if (events.isError)
+    return (
+      <Container className="py-16">
+        <ErrorState
+          title="Couldn’t load the event"
+          body={(events.error as Error).message}
+          action={<Button onClick={() => void events.refetch()}>Try again</Button>}
+        />
+      </Container>
+    )
 
   if (events.data && !event)
     return (
@@ -219,8 +232,8 @@ function Scanner({ eventId }: { eventId: number }) {
             className="flex items-end gap-3 rounded-[var(--radius-card)] border border-line bg-surface p-4"
             onSubmit={(e) => {
               e.preventDefault()
-              send(code)
-              setCode('')
+              // Keep what was typed if it couldn't be sent yet.
+              if (send(code)) setCode('')
             }}
           >
             <Input
@@ -249,9 +262,23 @@ function Scanner({ eventId }: { eventId: number }) {
         <aside className="rounded-[var(--radius-card)] border border-line bg-surface p-5">
           <header className="mb-3 flex items-center justify-between">
             <h2 className="text-lg font-semibold">Recent scans</h2>
-            <span className="mono text-xs text-ink-dim">{accepted} accepted</span>
+            <span className="mono text-xs text-ink-dim">
+              {accepted} accepted in the last {scans.data?.items.length ?? 0}
+            </span>
           </header>
-          {!scans.data ? (
+          {scans.isError && !scans.data ? (
+            <div className="py-8 text-center text-sm text-ink-dim">
+              <p>Couldn’t load recent scans.</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => void scans.refetch()}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : !scans.data ? (
             <div className="space-y-2">
               {Array.from({ length: 4 }, (_, i) => (
                 <Skeleton key={i} className="h-14" />
