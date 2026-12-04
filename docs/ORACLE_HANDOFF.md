@@ -87,20 +87,24 @@ Base URL `/api`. JSON only. Auth via an httpOnly cookie or a Bearer token (backe
 | POST | `/auth/register` | public | — | creates a CUSTOMER |
 | GET | `/auth/me` | any | — | |
 | GET | `/events` | public | view `v_event_listing` | query: `q, category, city, from, to, minPrice, maxPrice, sort, page, pageSize`. `from`/`to` are `yyyy-mm-dd`, inclusive. Prices are paisa; an event matches when any tier is inside the range (`price_to >= minPrice AND price_from <= maxPrice`). Returns `{ items, total, page, pageSize }`. |
-| GET | `/events/:id` | public | | includes tiers + price range |
+| GET | `/events/:id` | public | | includes tiers + price range. Also answers for `COMPLETED` events (their page shows reviews); drafts stay 404 |
 | GET | `/cities` | public | `SELECT DISTINCT city` over published events | `{ items: string[] }`, for the discover filter |
-| GET | `/events/:id/layout` | public | hierarchical query VENUES → ZONES → SEATS | `VenueLayout` (see ROADMAP §3 and `api/schemas.ts`), cache it per venue |
+| GET | `/events/:id/layout` | public | hierarchical query VENUES → ZONES → SEATS | `VenueLayout` (see ROADMAP §3 and `api/schemas.ts`), cache it per venue. Published and completed events |
 | GET | `/events/:id/seat-status` | public | `EVENT_SEATS` | `{ version, full, seats: { [seatId]: status }, zones: { [zoneId]: { left, capacity } } }`. No `since`: full snapshot listing only non-available seats. `?since=v`: only seats changed after version `v` (`full: false`, freed seats come back as `available`); if `v` is too old, send a full snapshot. The client polls every 3s. |
-| POST | `/holds` | customer | `sp_hold_seats` | body `{ eventId, seatIds[], standing:[{zoneId, qty}], requestId }` → `{ holdId, holdUntil, serverNow }` |
-| DELETE | `/holds/:id` | customer | | release early |
-| POST | `/promo/validate` | customer | `fn_apply_promo` | `{ code, eventId, subtotal }` → `{ discount }` |
-| POST | `/bookings` | customer | **`sp_book_seats`** | header/body `client_request_id`; 201 new, 200 replay, 409 `IDEMPOTENCY_CONFLICT`, 409 `SEAT_TAKEN`, 422 validation |
-| GET | `/me/bookings` | customer | | |
+| POST | `/holds` | customer (admin for the Retry Lab) | `sp_hold_seats` | body `{ eventId, seatIds[], standing:[{zoneId, qty}], requestId }` → `Hold` (below), 201. Same `requestId` again → the same hold, 200. Any seat not free → 409 `SEAT_TAKEN` (message names the seats). More than 6 → 422 `MAX_PER_ORDER`. Holds last 10 minutes |
+| GET | `/holds/:id` | owner | | `Hold`. `status` is `ACTIVE`, `RELEASED`, `EXPIRED` or `CONVERTED` (booked) |
+| DELETE | `/holds/:id` | owner | | release early, returns the `Hold` |
+| POST | `/promo/validate` | customer | `fn_apply_promo` | `{ code, eventId, subtotal }` → `{ code, kind, amount, discount }`. Bad code → 422 `PROMO_INVALID` with `field: "promoCode"` (not found / not for this event / expired / used up) |
+| POST | `/bookings` | customer (admin for the Retry Lab) | **`sp_book_seats`** | See "Booking request" below. 201 new, 200 replay (`replayed: true`), 409 `IDEMPOTENCY_CONFLICT`, 409 `HOLD_EXPIRED`, 404 `HOLD_NOT_FOUND`, 402 `PAYMENT_DECLINED` (rolled back, hold released), 422 `VALIDATION` / `PROMO_INVALID` with `field` |
+| GET | `/me/bookings` | customer | `BOOKINGS` by user, newest first | `{ items: Booking[] }` |
 | GET | `/me/favourites` | customer | `FAVOURITES` | `{ ids: number[], items: Event[] }` (published events only, soonest first) |
 | PUT / DELETE | `/me/favourites/:eventId` | customer | `FAVOURITES` | save / unsave, idempotent; returns the same shape as GET. 401 signed out, 403 other roles, 404 unknown event |
-| POST | `/bookings/:id/cancel` | customer | `sp_cancel_booking` | |
-| GET | `/me/tickets`, `/tickets/:code` | customer | | |
-| GET/POST | `/events/:id/reviews` | public / customer | **MongoDB** | POST only if the user has a ticket for the event |
+| POST | `/bookings/:id/cancel` | owner | `sp_cancel_booking` | returns the `Booking`. Allowed until 48 h before the event and while no ticket is USED, else 422 `CANCEL_NOT_ALLOWED`; already cancelled → 409. Frees the seats, tickets become CANCELLED |
+| GET | `/me/tickets` | customer | | `{ items: Ticket[] }`, soonest event first |
+| GET | `/tickets/:code` | owner, staff, admin | | `Ticket` |
+| GET | `/events/:id/reviews` | public | **MongoDB** `find({eventId}).sort({createdAt:-1})` | `{ items: Review[], count, average, breakdown: [n1..n5], canReview, reason }`. `canReview`/`reason` depend on the caller's token |
+| POST | `/events/:id/reviews` | customer who attended | **MongoDB** `insertOne` | body `{ rating 1–5, title 3–80, body 10–1000, tags[≤5] }` → `Review`, 201. Allowed with a USED ticket, or a VALID one once the event has started; one review per user per event (409 `REVIEW_NOT_ALLOWED`) |
+| GET | `/admin/audit` | admin | `AUDIT_LOG` | query `clientRequestId`, `limit` (≤200) → `{ items: AuditRow[] }`, newest first |
 | GET | `/studio/stats` | organizer | views | stat boxes + daily series |
 | GET | `/studio/reports/:type` | organizer | analytics SQL | `running-total`, `moving-avg`, `tier-rank`, `trend` |
 | GET/POST/PUT | `/studio/events[/:id]` | organizer | | create/edit (server-side validation) |
@@ -109,5 +113,28 @@ Base URL `/api`. JSON only. Auth via an httpOnly cookie or a Bearer token (backe
 | GET/PATCH | `/admin/users[/:id]` | admin | | |
 | GET/POST | `/admin/events/:id/approve` | admin | | |
 | GET | `/admin/audit` | admin | | |
+
+### Booking request (`POST /bookings`)
+
+```json
+{
+  "clientRequestId": "6f1c…-uuid",
+  "holdId": "H-1A2B3C4D",
+  "eventId": 118,
+  "attendee": { "fullName": "Ayesha Khan", "email": "customer@frontrow.test", "phone": "03001234567" },
+  "promoCode": "FRONTROW10",
+  "paymentToken": "tok_ok"
+}
+```
+- The id is also sent as the `Idempotency-Key` header.
+- `request_hash` covers `eventId, holdId, attendee, promoCode`, not the payment token (a retry may come from a different card, but it's the same order).
+- `paymentToken` stands in for a payment gateway: `tok_ok` pays, `tok_decline` fails (402, nothing kept), `tok_timeout` books normally but the mock holds the answer back for 15 s so the client gives up and retries (the retry gets the saved booking).
+- Audit actions the mock writes: `HOLD_CREATED`, `HOLD_RELEASED`, `HOLD_EXPIRED`, `BOOKING_CONFIRMED`, `IDEMPOTENT_REPLAY`, `IDEMPOTENCY_CONFLICT`, `BOOKING_FAILED`, `BOOKING_CANCELLED`. Only `BOOKING_CONFIRMED` counts as a success row.
+
+Response shapes (`frontend/src/api/schemas.ts` is the source of truth):
+- `Hold`: `{ holdId, requestId, eventId, status, holdUntil, serverNow, items: HoldItem[], subtotal, event: EventSummary }`. `serverNow` lets the client correct the countdown for clock drift.
+- `HoldItem`: `{ seatId|null, seatLabel|null, row|null, zoneId, zoneName, tierKey, tierName, qty, unitPrice }` (standing lines have no seat).
+- `Booking`: `{ id, ref, clientRequestId, status, eventId, event, attendee, items, subtotal, discount, total, promoCode, createdAt, cancelledAt, canCancel, cancelBlockedReason, tickets: Ticket[], replayed }`.
+- `Ticket`: `{ id, code, bookingId, bookingRef, status, seatLabel, row, zoneName, tierKey, tierName, price, holderName, issuedAt, usedAt, qrPayload, event }`. `qrPayload` is `FRONTROW:1:<ticketCode>:<eventId>`; the gate looks the code up.
 
 Environment (backend `.env.example`, no real values): `ORACLE_USER`, `ORACLE_PASSWORD`, `ORACLE_CONNECT_STRING`, `MONGO_URI`, `JWT_SECRET`, `PORT`.

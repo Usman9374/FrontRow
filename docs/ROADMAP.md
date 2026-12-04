@@ -376,10 +376,10 @@ Build:
 *Halfway point if splitting:* holds + checkout + idempotency + success first, then wallet, history, reviews and the Retry Lab.
 
 Done when:
-- [ ] A full booking from the event card to a ticket in the wallet works.
-- [ ] T09/T10/T11 behave as the brief says in the Retry Lab, and the race test gives exactly 1 winner.
-- [ ] A declined payment leaves no booking and no held seats behind.
-- [ ] Reviews can be written and read.
+- [x] A full booking from the event card to a ticket in the wallet works.
+- [x] T09/T10/T11 behave as the brief says in the Retry Lab, and the race test gives exactly 1 winner.
+- [x] A declined payment leaves no booking and no held seats behind.
+- [x] Reviews can be written and read.
 
 Size: one big session, or two.
 
