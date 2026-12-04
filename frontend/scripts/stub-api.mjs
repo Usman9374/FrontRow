@@ -21,7 +21,7 @@ const users = [
   { id: 1, fullName: 'Ayesha Khan', email: 'customer@frontrow.test', role: 'CUSTOMER' },
   { id: 2, fullName: 'Bilal Ahmed', email: 'organizer@frontrow.test', role: 'ORGANIZER' },
   { id: 3, fullName: 'Sana Malik', email: 'staff@frontrow.test', role: 'STAFF' },
-  { id: 4, fullName: 'Omar Farooq', email: 'admin@frontrow.test', role: 'ADMIN' },
+  { id: 4, fullName: 'Hamza Raza', email: 'admin@frontrow.test', role: 'ADMIN' },
 ]
 const passwords = new Map(users.map((u) => [u.id, 'frontrow123']))
 /** token → user id. A real backend would use a signed JWT or a session table. */
