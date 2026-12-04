@@ -9,7 +9,6 @@ import { NotFoundPage } from '@/pages/errors/ForbiddenPage'
 import { LandingPage } from '@/pages/landing/LandingPage'
 import { EventPage } from '@/pages/event/EventPage'
 import { FavouritesPage } from '@/pages/favourites/FavouritesPage'
-import { AdminPage, GatePage } from '@/pages/placeholders/RolePages'
 import { RequireRole } from './guards'
 import { RootLayout } from './RootLayout'
 
@@ -30,13 +29,76 @@ function guarded<M>(roles: Role[], load: () => Promise<M>, pick: (m: M) => Compo
 
 const STUDIO: Role[] = ['ORGANIZER', 'ADMIN']
 const studioRoutes = [
-  { path: '/studio', lazy: guarded(STUDIO, () => import('@/pages/studio/StudioDashboard'), (m) => m.StudioDashboard) },
-  { path: '/studio/reports', lazy: guarded(STUDIO, () => import('@/pages/studio/ReportsPage'), (m) => m.ReportsPage) },
-  { path: '/studio/events', lazy: guarded(STUDIO, () => import('@/pages/studio/StudioEventsPage'), (m) => m.StudioEventsPage) },
-  { path: '/studio/events/new', lazy: guarded(STUDIO, () => import('@/pages/studio/EventFormPage'), (m) => m.EventFormPage) },
-  { path: '/studio/events/:id/edit', lazy: guarded(STUDIO, () => import('@/pages/studio/EventFormPage'), (m) => m.EventFormPage) },
-  { path: '/studio/events/:id/bookings', lazy: guarded(STUDIO, () => import('@/pages/studio/EventBookingsPage'), (m) => m.EventBookingsPage) },
+  {
+    path: '/studio',
+    lazy: guarded(
+      STUDIO,
+      () => import('@/pages/studio/StudioDashboard'),
+      (m) => m.StudioDashboard,
+    ),
+  },
+  {
+    path: '/studio/reports',
+    lazy: guarded(
+      STUDIO,
+      () => import('@/pages/studio/ReportsPage'),
+      (m) => m.ReportsPage,
+    ),
+  },
+  {
+    path: '/studio/events',
+    lazy: guarded(
+      STUDIO,
+      () => import('@/pages/studio/StudioEventsPage'),
+      (m) => m.StudioEventsPage,
+    ),
+  },
+  {
+    path: '/studio/events/new',
+    lazy: guarded(
+      STUDIO,
+      () => import('@/pages/studio/EventFormPage'),
+      (m) => m.EventFormPage,
+    ),
+  },
+  {
+    path: '/studio/events/:id/edit',
+    lazy: guarded(
+      STUDIO,
+      () => import('@/pages/studio/EventFormPage'),
+      (m) => m.EventFormPage,
+    ),
+  },
+  {
+    path: '/studio/events/:id/bookings',
+    lazy: guarded(
+      STUDIO,
+      () => import('@/pages/studio/EventBookingsPage'),
+      (m) => m.EventBookingsPage,
+    ),
+  },
 ]
+
+const GATE: Role[] = ['STAFF', 'ADMIN']
+const gate = guarded(
+  GATE,
+  () => import('@/pages/gate/GatePage'),
+  (m) => m.GatePage,
+)
+const gateRoutes = [
+  { path: '/gate', lazy: gate },
+  { path: '/gate/:eventId', lazy: gate },
+]
+
+const admin = guarded(
+  ['ADMIN'],
+  () => import('@/pages/admin/AdminPage'),
+  (m) => m.AdminPage,
+)
+const adminRoutes = ['/admin', '/admin/users', '/admin/events', '/admin/audit'].map((path) => ({
+  path,
+  lazy: admin,
+}))
 
 export const router = createBrowserRouter([
   {
@@ -108,22 +170,8 @@ export const router = createBrowserRouter([
       },
       // Studio pages (and recharts) load on demand.
       ...studioRoutes,
-      {
-        path: '/gate',
-        element: (
-          <RequireRole roles={['STAFF', 'ADMIN']}>
-            <GatePage />
-          </RequireRole>
-        ),
-      },
-      {
-        path: '/admin',
-        element: (
-          <RequireRole roles={['ADMIN']}>
-            <AdminPage />
-          </RequireRole>
-        ),
-      },
+      ...gateRoutes,
+      ...adminRoutes,
       { path: '/dev/ui', element: <UiKitPage /> },
       {
         path: '/dev/venues',

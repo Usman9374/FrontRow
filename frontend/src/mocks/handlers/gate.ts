@@ -11,7 +11,10 @@ import { saveStudio, studio, type CheckInRow } from '../studio'
 import { ticketView } from './booking'
 
 const GATE_ROLES = ['STAFF', 'ADMIN'] as const
-const ScanBody = z.object({ ticketCode: z.string().trim().min(1, 'Enter a ticket code.').max(200), eventId: z.number().int() })
+const ScanBody = z.object({
+  ticketCode: z.string().trim().min(1, 'Enter a ticket code.').max(200),
+  eventId: z.number().int(),
+})
 
 /** Accepts a typed code (`FR-ABCD-12`) or the QR payload `FRONTROW:1:<code>:<eventId>`. */
 function parseCode(raw: string): { code: string; eventId: number | null } | null {
@@ -32,7 +35,11 @@ function scanRow(c: CheckInRow) {
     result: c.result,
     reason: c.reason,
     holderName: t?.holderName ?? null,
-    seat: t ? (t.item.seatLabel ? `${t.item.zoneName} · ${t.item.seatLabel}` : `${t.item.zoneName} · standing`) : null,
+    seat: t
+      ? t.item.seatLabel
+        ? `${t.item.zoneName} · ${t.item.seatLabel}`
+        : `${t.item.zoneName} · standing`
+      : null,
     tierKey: t?.item.tierKey ?? null,
     staffName: c.staffName,
     scannedAt: iso(c.scannedAt)!,

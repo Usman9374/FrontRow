@@ -42,10 +42,17 @@ export function DataTable<T>({
       </div>
     )
   if (rows && rows.length === 0 && empty)
-    return <EmptyState className={className} icon={empty.icon} title={empty.title} body={empty.body} />
+    return (
+      <EmptyState className={className} icon={empty.icon} title={empty.title} body={empty.body} />
+    )
 
   return (
-    <div className={cn('overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface', className)}>
+    <div
+      className={cn(
+        'overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface',
+        className,
+      )}
+    >
       <table className="hidden w-full text-sm lg:table">
         <thead className="sticky top-0 z-10 bg-surface-2/95 backdrop-blur">
           <tr>
@@ -68,7 +75,14 @@ export function DataTable<T>({
           {rows?.map((r) => (
             <tr key={rowKey(r)} className="transition-colors hover:bg-surface-2/60">
               {columns.map((c) => (
-                <td key={c.key} className={cn('px-4 py-3 align-middle', c.align === 'right' && 'text-right whitespace-nowrap', c.className)}>
+                <td
+                  key={c.key}
+                  className={cn(
+                    'px-4 py-3 align-middle',
+                    c.align === 'right' && 'text-right whitespace-nowrap',
+                    c.className,
+                  )}
+                >
                   {c.cell(r)}
                 </td>
               ))}

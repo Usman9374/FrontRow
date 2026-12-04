@@ -64,9 +64,22 @@ function businessRules(user: DbUser, body: EventFormBody, existing: DbEvent | nu
       e.title.trim().toLowerCase() === body.title.trim().toLowerCase(),
   )
   if (clash)
-    return { status: 422, code: 'VALIDATION', message: 'You already have an event with this title.', field: 'title' }
-  if (body.venue.mode === 'existing' && !db.venues.some((v) => v.id === (body.venue as { venueId: number }).venueId))
-    return { status: 422, code: 'VALIDATION', message: 'That venue does not exist.', field: 'venue.venueId' }
+    return {
+      status: 422,
+      code: 'VALIDATION',
+      message: 'You already have an event with this title.',
+      field: 'title',
+    }
+  if (
+    body.venue.mode === 'existing' &&
+    !db.venues.some((v) => v.id === (body.venue as { venueId: number }).venueId)
+  )
+    return {
+      status: 422,
+      code: 'VALIDATION',
+      message: 'That venue does not exist.',
+      field: 'venue.venueId',
+    }
   return null
 }
 
@@ -84,17 +97,25 @@ export const studioHandlers = [
     const series = dailySeries(events, days * 2)
     const cur = series.slice(days)
     const prev = series.slice(0, days)
-    const sum = (rows: typeof series, k: 'tickets' | 'revenue') => rows.reduce((n, r) => n + r[k], 0)
+    const sum = (rows: typeof series, k: 'tickets' | 'revenue') =>
+      rows.reduce((n, r) => n + r[k], 0)
 
     const upcomingAll = events.filter((e) => e.status === 'PUBLISHED')
     const cap = upcomingAll.reduce((n, e) => n + e.capacity, 0)
     const sold = upcomingAll.reduce((n, e) => n + (e.capacity - e.seatsLeft), 0)
     const occupancy = cap ? Math.round((sold / cap) * 1000) / 10 : 0
     // Occupancy `days` ago: remove what was sold in this period.
-    const soldBefore = sold - upcomingAll.reduce((n, e) => {
-      const since = Date.now() - days * DAY
-      return n + eventBookings(e).filter((b) => b.status === 'CONFIRMED' && b.createdAt >= since).reduce((m, b) => m + b.qty, 0)
-    }, 0)
+    const soldBefore =
+      sold -
+      upcomingAll.reduce((n, e) => {
+        const since = Date.now() - days * DAY
+        return (
+          n +
+          eventBookings(e)
+            .filter((b) => b.status === 'CONFIRMED' && b.createdAt >= since)
+            .reduce((m, b) => m + b.qty, 0)
+        )
+      }, 0)
     const occBefore = cap ? Math.round((Math.max(0, soldBefore) / cap) * 1000) / 10 : 0
 
     const now = Date.now()
@@ -104,9 +125,18 @@ export const studioHandlers = [
     return HttpResponse.json({
       days,
       stats: {
-        ticketsSold: { value: sum(cur, 'tickets'), changePct: pct(sum(cur, 'tickets'), sum(prev, 'tickets')) },
-        revenue: { value: sum(cur, 'revenue'), changePct: pct(sum(cur, 'revenue'), sum(prev, 'revenue')) },
-        occupancyPct: { value: occupancy, changePct: occBefore ? Math.round((occupancy - occBefore) * 10) / 10 : null },
+        ticketsSold: {
+          value: sum(cur, 'tickets'),
+          changePct: pct(sum(cur, 'tickets'), sum(prev, 'tickets')),
+        },
+        revenue: {
+          value: sum(cur, 'revenue'),
+          changePct: pct(sum(cur, 'revenue'), sum(prev, 'revenue')),
+        },
+        occupancyPct: {
+          value: occupancy,
+          changePct: occBefore ? Math.round((occupancy - occBefore) * 10) / 10 : null,
+        },
         checkIns: { value: checkNow, changePct: pct(checkNow, checkPrev) },
       },
       daily: cur,
@@ -165,7 +195,10 @@ export const studioHandlers = [
     const q = p.get('q')?.toLowerCase().trim()
     const status = p.get('status')
     let items = db.events.filter((e) => canSee(g.user, e))
-    if (q) items = items.filter((e) => `${e.title} ${e.subtitle} ${e.venueName} ${e.city}`.toLowerCase().includes(q))
+    if (q)
+      items = items.filter((e) =>
+        `${e.title} ${e.subtitle} ${e.venueName} ${e.city}`.toLowerCase().includes(q),
+      )
     if (status === 'REJECTED') items = items.filter((e) => e.status === 'DRAFT' && e.rejectReason)
     else if (status) items = items.filter((e) => e.status === status)
     items = [...items].sort((a, b) => b.startsAt.localeCompare(a.startsAt))
@@ -184,96 +217,120 @@ export const studioHandlers = [
   // Create (POST) and edit (PUT). Real backend: INSERT/UPDATE EVENTS + TICKET_TIERS,
   // and for a custom venue VENUES → ZONES → SEATS from the generator output.
   ...(['post', 'put'] as const).map((method) =>
-    http[method](method === 'post' ? '/api/studio/events' : '/api/studio/events/:id', async ({ request, params }) => {
-      await latency()
-      const g = signedIn(request, STUDIO_ROLES)
-      if (g.error) return g.error
-      const existing = method === 'put' ? (db.events.find((x) => x.id === Number(params.id)) ?? null) : null
-      if (method === 'put') {
-        if (!existing || !canSee(g.user, existing)) return apiError(404, 'NOT_FOUND', 'That event does not exist.')
-        if (existing.status === 'COMPLETED' || existing.status === 'CANCELLED')
-          return apiError(422, 'EVENT_LOCKED', 'Finished events can no longer be edited.')
-      }
-      const parsed = EventFormBody.safeParse(await request.json().catch(() => null))
-      if (!parsed.success) {
-        const i = parsed.error.issues[0]
-        return apiError(422, 'VALIDATION', i.message, i.path.join('.') || null)
-      }
-      const body = parsed.data
-      const rule = businessRules(g.user, body, existing)
-      if (rule) return apiError(rule.status, rule.code, rule.message, rule.field)
-
-      const locked = existing !== null && existing.status === 'PUBLISHED'
-      let venueId = existing?.venueId ?? 0
-      if (!locked) {
-        if (body.venue.mode === 'existing') venueId = body.venue.venueId
-        else {
-          const params = clampParams(body.venue.kind, body.venue.params)
-          const v = { id: studio.seq.venue++, name: body.venue.name, city: body.venue.city, kind: body.venue.kind, params }
-          const row = registerVenue(v)
-          if (row.capacity < 10 || row.capacity > 80_000) {
-            delete venueLayouts[v.id]
-            db.venues.splice(db.venues.indexOf(row), 1)
-            return apiError(422, 'VALIDATION', `That layout holds ${row.capacity.toLocaleString()} people; keep it between 10 and 80,000.`, 'venue')
-          }
-          studio.venues.push(v)
-          venueId = v.id
+    http[method](
+      method === 'post' ? '/api/studio/events' : '/api/studio/events/:id',
+      async ({ request, params }) => {
+        await latency()
+        const g = signedIn(request, STUDIO_ROLES)
+        if (g.error) return g.error
+        const existing =
+          method === 'put' ? (db.events.find((x) => x.id === Number(params.id)) ?? null) : null
+        if (method === 'put') {
+          if (!existing || !canSee(g.user, existing))
+            return apiError(404, 'NOT_FOUND', 'That event does not exist.')
+          if (existing.status === 'COMPLETED' || existing.status === 'CANCELLED')
+            return apiError(422, 'EVENT_LOCKED', 'Finished events can no longer be edited.')
         }
-      }
-      const venue = db.venues.find((v) => v.id === venueId)!
-      const needed = tierKeysOf(venueId)
-      const tiers = needed.map((k) => body.tiers.find((t) => t.tierKey === k))
-      const missing = needed.find((_, i) => !tiers[i])
-      if (missing)
-        return apiError(422, 'VALIDATION', `Set a price for every tier in this venue (missing ${missing}).`, 'tiers')
-      const finalTiers = locked
-        ? existing!.tiers.map((t) => ({ ...t, price: body.tiers.find((b) => b.tierKey === t.tierKey)?.price ?? t.price }))
-        : tiers.map((t) => t!)
-      const prices = finalTiers.map((t) => t.price)
+        const parsed = EventFormBody.safeParse(await request.json().catch(() => null))
+        if (!parsed.success) {
+          const i = parsed.error.issues[0]
+          return apiError(422, 'VALIDATION', i.message, i.path.join('.') || null)
+        }
+        const body = parsed.data
+        const rule = businessRules(g.user, body, existing)
+        if (rule) return apiError(rule.status, rule.code, rule.message, rule.field)
 
-      const id = existing?.id ?? studio.seq.event++
-      const capacity = layoutStats(venueLayouts[venueId]).capacity
-      const row: DbEvent = {
-        id,
-        organizerId: existing?.organizerId ?? g.user.id,
-        title: body.title,
-        subtitle: body.subtitle,
-        description: body.description,
-        category: body.category,
-        city: venue.city,
-        venueId,
-        venueName: venue.name,
-        venueKind: venue.kind,
-        startsAt: new Date(body.startsAt).toISOString(),
-        endsAt: new Date(body.endsAt).toISOString(),
-        saleStart: new Date(body.saleStart).toISOString(),
-        saleEnd: new Date(body.saleEnd).toISOString(),
-        maxPerOrder: body.maxPerOrder,
-        status: existing?.status ?? 'DRAFT',
-        posterHue: body.posterHue,
-        posterUrl: body.posterUrl,
-        tiers: finalTiers,
-        priceFrom: Math.min(...prices),
-        priceTo: Math.max(...prices),
-        capacity,
-        seatsLeft: existing && locked ? existing.seatsLeft : capacity,
-        soldPct: existing?.soldPct ?? 0,
-        rejectReason: existing?.rejectReason ?? null,
-        createdAt: existing?.createdAt ?? new Date().toISOString(),
-      }
-      upsertEvent(row)
-      audit({
-        actorId: g.user.id,
-        actorName: g.user.fullName,
-        action: existing ? 'EVENT_UPDATED' : 'EVENT_CREATED',
-        entity: 'EVENT',
-        entityId: String(id),
-        clientRequestId: null,
-        details: `${row.title} (${row.status})`,
-      })
-      saveLedger()
-      return HttpResponse.json(studioEventView(row), { status: existing ? 200 : 201 })
-    }),
+        const locked = existing !== null && existing.status === 'PUBLISHED'
+        let venueId = existing?.venueId ?? 0
+        if (!locked) {
+          if (body.venue.mode === 'existing') venueId = body.venue.venueId
+          else {
+            const params = clampParams(body.venue.kind, body.venue.params)
+            const v = {
+              id: studio.seq.venue++,
+              name: body.venue.name,
+              city: body.venue.city,
+              kind: body.venue.kind,
+              params,
+            }
+            const row = registerVenue(v)
+            if (row.capacity < 10 || row.capacity > 80_000) {
+              delete venueLayouts[v.id]
+              db.venues.splice(db.venues.indexOf(row), 1)
+              return apiError(
+                422,
+                'VALIDATION',
+                `That layout holds ${row.capacity.toLocaleString()} people; keep it between 10 and 80,000.`,
+                'venue',
+              )
+            }
+            studio.venues.push(v)
+            venueId = v.id
+          }
+        }
+        const venue = db.venues.find((v) => v.id === venueId)!
+        const needed = tierKeysOf(venueId)
+        const tiers = needed.map((k) => body.tiers.find((t) => t.tierKey === k))
+        const missing = needed.find((_, i) => !tiers[i])
+        if (missing)
+          return apiError(
+            422,
+            'VALIDATION',
+            `Set a price for every tier in this venue (missing ${missing}).`,
+            'tiers',
+          )
+        const finalTiers = locked
+          ? existing!.tiers.map((t) => ({
+              ...t,
+              price: body.tiers.find((b) => b.tierKey === t.tierKey)?.price ?? t.price,
+            }))
+          : tiers.map((t) => t!)
+        const prices = finalTiers.map((t) => t.price)
+
+        const id = existing?.id ?? studio.seq.event++
+        const capacity = layoutStats(venueLayouts[venueId]).capacity
+        const row: DbEvent = {
+          id,
+          organizerId: existing?.organizerId ?? g.user.id,
+          title: body.title,
+          subtitle: body.subtitle,
+          description: body.description,
+          category: body.category,
+          city: venue.city,
+          venueId,
+          venueName: venue.name,
+          venueKind: venue.kind,
+          startsAt: new Date(body.startsAt).toISOString(),
+          endsAt: new Date(body.endsAt).toISOString(),
+          saleStart: new Date(body.saleStart).toISOString(),
+          saleEnd: new Date(body.saleEnd).toISOString(),
+          maxPerOrder: body.maxPerOrder,
+          status: existing?.status ?? 'DRAFT',
+          posterHue: body.posterHue,
+          posterUrl: body.posterUrl,
+          tiers: finalTiers,
+          priceFrom: Math.min(...prices),
+          priceTo: Math.max(...prices),
+          capacity,
+          seatsLeft: existing && locked ? existing.seatsLeft : capacity,
+          soldPct: existing?.soldPct ?? 0,
+          rejectReason: existing?.rejectReason ?? null,
+          createdAt: existing?.createdAt ?? new Date().toISOString(),
+        }
+        upsertEvent(row)
+        audit({
+          actorId: g.user.id,
+          actorName: g.user.fullName,
+          action: existing ? 'EVENT_UPDATED' : 'EVENT_CREATED',
+          entity: 'EVENT',
+          entityId: String(id),
+          clientRequestId: null,
+          details: `${row.title} (${row.status})`,
+        })
+        saveLedger()
+        return HttpResponse.json(studioEventView(row), { status: existing ? 200 : 201 })
+      },
+    ),
   ),
 
   // DRAFT → PENDING. A rejected event goes back to DRAFT and can be submitted again.
@@ -284,9 +341,18 @@ export const studioHandlers = [
     const e = db.events.find((x) => x.id === Number(params.id))
     if (!e || !canSee(g.user, e)) return apiError(404, 'NOT_FOUND', 'That event does not exist.')
     if (e.status !== 'DRAFT')
-      return apiError(409, 'BAD_STATUS', `Only drafts can be submitted (this one is ${e.status.toLowerCase()}).`)
+      return apiError(
+        409,
+        'BAD_STATUS',
+        `Only drafts can be submitted (this one is ${e.status.toLowerCase()}).`,
+      )
     if (new Date(e.startsAt).getTime() <= Date.now())
-      return apiError(422, 'VALIDATION', 'The event date has passed. Edit it before submitting.', 'startsAt')
+      return apiError(
+        422,
+        'VALIDATION',
+        'The event date has passed. Edit it before submitting.',
+        'startsAt',
+      )
     const row = { ...e, status: 'PENDING' as const, rejectReason: null }
     upsertEvent(row)
     audit({

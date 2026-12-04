@@ -346,15 +346,31 @@ export const POSTER_MAX_CHARS = 1_400_000
  */
 export const EventFormBody = z
   .object({
-    title: z.string().trim().min(3, 'Give the event a title (at least 3 characters).').max(80, 'Keep the title under 80 characters.'),
-    subtitle: z.string().trim().min(3, 'Add a short subtitle.').max(100, 'Keep the subtitle under 100 characters.'),
-    description: z.string().trim().min(20, 'Describe the event in at least 20 characters.').max(2000, 'Keep the description under 2000 characters.'),
+    title: z
+      .string()
+      .trim()
+      .min(3, 'Give the event a title (at least 3 characters).')
+      .max(80, 'Keep the title under 80 characters.'),
+    subtitle: z
+      .string()
+      .trim()
+      .min(3, 'Add a short subtitle.')
+      .max(100, 'Keep the subtitle under 100 characters.'),
+    description: z
+      .string()
+      .trim()
+      .min(20, 'Describe the event in at least 20 characters.')
+      .max(2000, 'Keep the description under 2000 characters.'),
     category: Category,
     startsAt: dateString('Pick when the event starts.'),
     endsAt: dateString('Pick when the event ends.'),
     saleStart: dateString('Pick when ticket sales open.'),
     saleEnd: dateString('Pick when ticket sales close.'),
-    maxPerOrder: z.number().int().min(1, 'At least 1 ticket per order.').max(6, 'At most 6 tickets per order.'),
+    maxPerOrder: z
+      .number()
+      .int()
+      .min(1, 'At least 1 ticket per order.')
+      .max(6, 'At most 6 tickets per order.'),
     posterHue: z.number().int().min(0).max(359),
     posterUrl: z
       .string()
@@ -362,7 +378,10 @@ export const EventFormBody = z
       .max(POSTER_MAX_CHARS, 'The poster must be under 1 MB.')
       .nullable(),
     venue: z.discriminatedUnion('mode', [
-      z.object({ mode: z.literal('existing'), venueId: z.number({ message: 'Pick a venue.' }).int().positive('Pick a venue.') }),
+      z.object({
+        mode: z.literal('existing'),
+        venueId: z.number({ message: 'Pick a venue.' }).int().positive('Pick a venue.'),
+      }),
       z.object({
         mode: z.literal('custom'),
         kind: VenueKind,
@@ -376,7 +395,11 @@ export const EventFormBody = z
         z.object({
           tierKey: TierKey,
           name: z.string().trim().min(2, 'Name this tier.').max(40),
-          price: z.number({ message: 'Enter a price.' }).int('Use whole rupees.').positive('Price must be above zero.').max(100_000_000, 'That price is too high.'),
+          price: z
+            .number({ message: 'Enter a price.' })
+            .int('Use whole rupees.')
+            .positive('Price must be above zero.')
+            .max(100_000_000, 'That price is too high.'),
         }),
       )
       .min(1, 'Add at least one ticket tier.'),
@@ -384,16 +407,36 @@ export const EventFormBody = z
   .superRefine((v, ctx) => {
     const t = (s: string) => new Date(s).getTime()
     if (t(v.startsAt) <= Date.now())
-      ctx.addIssue({ code: 'custom', path: ['startsAt'], message: 'The event must start in the future.' })
+      ctx.addIssue({
+        code: 'custom',
+        path: ['startsAt'],
+        message: 'The event must start in the future.',
+      })
     if (t(v.endsAt) <= t(v.startsAt))
-      ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'The event must end after it starts.' })
+      ctx.addIssue({
+        code: 'custom',
+        path: ['endsAt'],
+        message: 'The event must end after it starts.',
+      })
     if (t(v.saleEnd) <= t(v.saleStart))
-      ctx.addIssue({ code: 'custom', path: ['saleEnd'], message: 'Sales must close after they open.' })
+      ctx.addIssue({
+        code: 'custom',
+        path: ['saleEnd'],
+        message: 'Sales must close after they open.',
+      })
     if (t(v.saleEnd) > t(v.startsAt))
-      ctx.addIssue({ code: 'custom', path: ['saleEnd'], message: 'Sales must close before the event starts.' })
+      ctx.addIssue({
+        code: 'custom',
+        path: ['saleEnd'],
+        message: 'Sales must close before the event starts.',
+      })
     const keys = v.tiers.map((x) => x.tierKey)
     if (new Set(keys).size !== keys.length)
-      ctx.addIssue({ code: 'custom', path: ['tiers'], message: 'Each tier can only be listed once.' })
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tiers'],
+        message: 'Each tier can only be listed once.',
+      })
   })
 export type EventFormBody = z.infer<typeof EventFormBody>
 
@@ -449,7 +492,11 @@ export const RunningTotalRow = z.object({
   revenue: z.number(),
   runningRevenue: z.number(),
 })
-export const MovingAvgRow = z.object({ day: z.string(), tickets: z.number(), movingAvg7: z.number() })
+export const MovingAvgRow = z.object({
+  day: z.string(),
+  tickets: z.number(),
+  movingAvg7: z.number(),
+})
 export const TierRankRow = z.object({
   eventId: z.number(),
   eventTitle: z.string(),
@@ -496,7 +543,12 @@ export const AttendeeList = z.object({
   total: z.number(),
   page: z.number(),
   pageSize: z.number(),
-  summary: z.object({ bookings: z.number(), tickets: z.number(), revenue: z.number(), checkedIn: z.number() }),
+  summary: z.object({
+    bookings: z.number(),
+    tickets: z.number(),
+    revenue: z.number(),
+    checkedIn: z.number(),
+  }),
 })
 export type AttendeeList = z.infer<typeof AttendeeList>
 
@@ -563,7 +615,12 @@ export type AdminUserPatch = z.infer<typeof AdminUserPatch>
 export const AdminStats = z.object({
   usersByRole: z.record(Role, z.number()),
   disabledUsers: z.number(),
-  events: z.object({ draft: z.number(), pending: z.number(), published: z.number(), completed: z.number() }),
+  events: z.object({
+    draft: z.number(),
+    pending: z.number(),
+    published: z.number(),
+    completed: z.number(),
+  }),
   ticketsSold30d: z.number(),
   revenue30d: z.number(),
   bookingsToday: z.number(),

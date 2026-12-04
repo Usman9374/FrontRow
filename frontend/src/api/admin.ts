@@ -30,7 +30,8 @@ export const adminApi = {
   approve: (id: number) => apiFetch(`/admin/events/${id}/approve`, StudioEvent, { method: 'POST' }),
   reject: (id: number, reason: string) =>
     apiFetch(`/admin/events/${id}/reject`, StudioEvent, { method: 'POST', body: { reason } }),
-  audit: (q: AuditQuery, signal?: AbortSignal) => apiFetch(`/admin/audit${qs(q)}`, AuditList, { signal }),
+  audit: (q: AuditQuery, signal?: AbortSignal) =>
+    apiFetch(`/admin/audit${qs(q)}`, AuditList, { signal }),
 }
 
 export const useAdminStats = () =>
@@ -42,13 +43,17 @@ export const useAdminUsers = (q: { q?: string; role?: string }) =>
 export function usePatchUser() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, patch }: { id: number; patch: AdminUserPatch }) => adminApi.patchUser(id, patch),
+    mutationFn: ({ id, patch }: { id: number; patch: AdminUserPatch }) =>
+      adminApi.patchUser(id, patch),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }),
   })
 }
 
 export const useAdminEvents = (status = 'PENDING') =>
-  useQuery({ queryKey: ['admin', 'events', status], queryFn: ({ signal }) => adminApi.events(status, signal) })
+  useQuery({
+    queryKey: ['admin', 'events', status],
+    queryFn: ({ signal }) => adminApi.events(status, signal),
+  })
 
 export function useReviewEvent() {
   const invalidate = useInvalidateEvents()

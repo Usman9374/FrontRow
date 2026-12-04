@@ -19,7 +19,6 @@ export const sizes: Record<Size, string> = {
   icon: 'h-10 w-10 rounded-xl',
 }
 
-
 const base =
   'relative inline-flex select-none items-center justify-center font-medium whitespace-nowrap transition-[background-color,color,border-color,filter,opacity] duration-150'
 

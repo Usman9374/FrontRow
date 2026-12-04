@@ -49,7 +49,8 @@ export function StudioEventsPage() {
   const onSubmit = (e: StudioEvent) =>
     submit.mutate(e.id, {
       onSuccess: () => toast.ok('Sent for approval', `${e.title} is waiting for an admin.`),
-      onError: (err) => toast.err('Couldn’t submit', err instanceof ApiError ? err.message : undefined),
+      onError: (err) =>
+        toast.err('Couldn’t submit', err instanceof ApiError ? err.message : undefined),
     })
 
   const columns: Column<StudioEvent>[] = [
@@ -70,7 +71,11 @@ export function StudioEventsPage() {
         </div>
       ),
     },
-    { key: 'date', header: 'Date', cell: (e) => <span className="whitespace-nowrap">{formatDate(e.startsAt)}</span> },
+    {
+      key: 'date',
+      header: 'Date',
+      cell: (e) => <span className="whitespace-nowrap">{formatDate(e.startsAt)}</span>,
+    },
     {
       key: 'status',
       header: 'Status',
@@ -92,7 +97,13 @@ export function StudioEventsPage() {
         </span>
       ),
     },
-    { key: 'rev', header: 'Revenue', align: 'right', hideOnMobile: true, cell: (e) => <span className="mono">{formatPrice(e.revenue)}</span> },
+    {
+      key: 'rev',
+      header: 'Revenue',
+      align: 'right',
+      hideOnMobile: true,
+      cell: (e) => <span className="mono">{formatPrice(e.revenue)}</span>,
+    },
     {
       key: 'actions',
       header: <span className="sr-only">Actions</span>,
@@ -100,7 +111,12 @@ export function StudioEventsPage() {
       cell: (e) => (
         <div className="flex justify-end gap-1.5">
           {e.status === 'DRAFT' && (
-            <Button size="sm" variant="secondary" loading={submit.isPending && submit.variables === e.id} onClick={() => onSubmit(e)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={submit.isPending && submit.variables === e.id}
+              onClick={() => onSubmit(e)}
+            >
               <Icon name="send" size={14} /> Submit
             </Button>
           )}
@@ -110,7 +126,11 @@ export function StudioEventsPage() {
             </Link>
           )}
           {e.status !== 'COMPLETED' && e.status !== 'CANCELLED' && (
-            <Link to={`/studio/events/${e.id}/edit`} className={buttonClass('ghost', 'sm')} aria-label={`Edit ${e.title}`}>
+            <Link
+              to={`/studio/events/${e.id}/edit`}
+              className={buttonClass('ghost', 'sm')}
+              aria-label={`Edit ${e.title}`}
+            >
               <Icon name="edit" size={14} /> Edit
             </Link>
           )}
@@ -168,7 +188,10 @@ export function StudioEventsPage() {
           empty={{
             icon: 'calendar',
             title: q || status ? 'No events match' : 'No events yet',
-            body: q || status ? 'Try another search or status.' : 'Create your first event to get started.',
+            body:
+              q || status
+                ? 'Try another search or status.'
+                : 'Create your first event to get started.',
           }}
         />
       )}

@@ -23,16 +23,21 @@ export interface AttendeeQuery {
 }
 
 export const studioApi = {
-  stats: (days: number, signal?: AbortSignal) => apiFetch(`/studio/stats${qs({ days })}`, StudioStats, { signal }),
+  stats: (days: number, signal?: AbortSignal) =>
+    apiFetch(`/studio/stats${qs({ days })}`, StudioStats, { signal }),
   report: (type: ReportType, q: { eventId?: number; days?: number }, signal?: AbortSignal) =>
     apiFetch(`/studio/reports/${type}${qs(q)}`, Report, { signal }),
   events: (q: { q?: string; status?: string }, signal?: AbortSignal) =>
     apiFetch(`/studio/events${qs(q)}`, StudioEventList, { signal }),
-  event: (id: number, signal?: AbortSignal) => apiFetch(`/studio/events/${id}`, StudioEvent, { signal }),
+  event: (id: number, signal?: AbortSignal) =>
+    apiFetch(`/studio/events/${id}`, StudioEvent, { signal }),
   venues: (signal?: AbortSignal) => apiFetch('/studio/venues', StudioVenueList, { signal }),
-  venueLayout: (id: number, signal?: AbortSignal) => apiFetch(`/studio/venues/${id}/layout`, VenueLayout, { signal }),
-  create: (body: EventFormBody) => apiFetch('/studio/events', StudioEvent, { method: 'POST', body }),
-  update: (id: number, body: EventFormBody) => apiFetch(`/studio/events/${id}`, StudioEvent, { method: 'PUT', body }),
+  venueLayout: (id: number, signal?: AbortSignal) =>
+    apiFetch(`/studio/venues/${id}/layout`, VenueLayout, { signal }),
+  create: (body: EventFormBody) =>
+    apiFetch('/studio/events', StudioEvent, { method: 'POST', body }),
+  update: (id: number, body: EventFormBody) =>
+    apiFetch(`/studio/events/${id}`, StudioEvent, { method: 'PUT', body }),
   submit: (id: number) => apiFetch(`/studio/events/${id}/submit`, StudioEvent, { method: 'POST' }),
   attendees: (id: number, q: AttendeeQuery, signal?: AbortSignal) =>
     apiFetch(`/studio/events/${id}/bookings${qs(q)}`, AttendeeList, { signal }),
@@ -43,7 +48,10 @@ const useUid = () => useSession((s) => s.user?.id)
 
 export const useStudioStats = (days = 30) => {
   const uid = useUid()
-  return useQuery({ queryKey: ['studio', uid, 'stats', days], queryFn: ({ signal }) => studioApi.stats(days, signal) })
+  return useQuery({
+    queryKey: ['studio', uid, 'stats', days],
+    queryFn: ({ signal }) => studioApi.stats(days, signal),
+  })
 }
 
 export const useReport = (type: ReportType, q: { eventId?: number; days?: number } = {}) => {
@@ -74,7 +82,11 @@ export const useStudioEvent = (id: number | null) => {
 }
 
 export const useStudioVenues = () =>
-  useQuery({ queryKey: ['studio', 'venues'], queryFn: ({ signal }) => studioApi.venues(signal), staleTime: 60_000 })
+  useQuery({
+    queryKey: ['studio', 'venues'],
+    queryFn: ({ signal }) => studioApi.venues(signal),
+    staleTime: 60_000,
+  })
 
 export const useVenueLayout = (id: number | null) =>
   useQuery({
@@ -107,7 +119,8 @@ function useInvalidateEvents() {
 export function useSaveEvent(id: number | null) {
   const invalidate = useInvalidateEvents()
   return useMutation({
-    mutationFn: (body: EventFormBody) => (id === null ? studioApi.create(body) : studioApi.update(id, body)),
+    mutationFn: (body: EventFormBody) =>
+      id === null ? studioApi.create(body) : studioApi.update(id, body),
     onSuccess: invalidate,
   })
 }

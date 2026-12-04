@@ -59,8 +59,45 @@ const startOfDay = (ms: number) => {
   return d.getTime()
 }
 
-const FIRST = ['Ali', 'Ayesha', 'Bilal', 'Fatima', 'Hamza', 'Hira', 'Usman', 'Zainab', 'Omar', 'Sana', 'Fahad', 'Iqra', 'Kamran', 'Mahnoor', 'Saad', 'Noor', 'Asad', 'Amna', 'Danish', 'Rida']
-const LAST = ['Khan', 'Ahmed', 'Malik', 'Raza', 'Hussain', 'Sheikh', 'Butt', 'Qureshi', 'Siddiqui', 'Chaudhry', 'Mirza', 'Javed', 'Iqbal', 'Farooq', 'Anwar']
+const FIRST = [
+  'Ali',
+  'Ayesha',
+  'Bilal',
+  'Fatima',
+  'Hamza',
+  'Hira',
+  'Usman',
+  'Zainab',
+  'Omar',
+  'Sana',
+  'Fahad',
+  'Iqra',
+  'Kamran',
+  'Mahnoor',
+  'Saad',
+  'Noor',
+  'Asad',
+  'Amna',
+  'Danish',
+  'Rida',
+]
+const LAST = [
+  'Khan',
+  'Ahmed',
+  'Malik',
+  'Raza',
+  'Hussain',
+  'Sheikh',
+  'Butt',
+  'Qureshi',
+  'Siddiqui',
+  'Chaudhry',
+  'Mirza',
+  'Javed',
+  'Iqbal',
+  'Farooq',
+  'Anwar',
+]
 
 const tierDemand: Record<TierKey, number> = {
   vip: 1.08,
@@ -237,7 +274,13 @@ export function checkInsFor(events: DbEvent[], fromMs = 0, toMs = Infinity) {
   let n = 0
   // Real scans at the gate.
   for (const c of studio.checkIns)
-    if (ids.has(c.eventId) && c.result === 'ACCEPTED' && c.scannedAt >= fromMs && c.scannedAt < toMs) n++
+    if (
+      ids.has(c.eventId) &&
+      c.result === 'ACCEPTED' &&
+      c.scannedAt >= fromMs &&
+      c.scannedAt < toMs
+    )
+      n++
   // Seeded USED tickets and synthetic attendees of past events count on the event day.
   for (const e of events) {
     const at = new Date(e.startsAt).getTime()
@@ -295,7 +338,13 @@ export function runningTotal(events: DbEvent[]) {
     let run = 0
     return eventDaily(e).map((d) => {
       run += d.revenue
-      return { eventId: e.id, eventTitle: e.title, day: d.day, revenue: d.revenue, runningRevenue: run }
+      return {
+        eventId: e.id,
+        eventTitle: e.title,
+        day: d.day,
+        revenue: d.revenue,
+        runningRevenue: run,
+      }
     })
   })
 }
@@ -323,12 +372,20 @@ export function tierRank(events: DbEvent[]) {
         row.tickets += b.qty
       }
     }
-    const rows = [...map].map(([tierKey, v]) => ({ eventId: e.id, eventTitle: e.title, tierKey, ...v }))
+    const rows = [...map].map(([tierKey, v]) => ({
+      eventId: e.id,
+      eventTitle: e.title,
+      tierKey,
+      ...v,
+    }))
     rows.sort((a, b) => b.revenue - a.revenue)
     // RANK(): ties share a rank and leave a gap after them.
     return rows.map((r, i) => ({
       ...r,
-      rnk: i > 0 && rows[i - 1].revenue === r.revenue ? rows.findIndex((x) => x.revenue === r.revenue) + 1 : i + 1,
+      rnk:
+        i > 0 && rows[i - 1].revenue === r.revenue
+          ? rows.findIndex((x) => x.revenue === r.revenue) + 1
+          : i + 1,
     }))
   })
 }

@@ -45,33 +45,60 @@ export function StudioDashboard() {
       <StudioNav />
 
       {stats.isError ? (
-        <ErrorState body={stats.error.message} action={<button className={buttonClass('outline')} onClick={() => void stats.refetch()}>Try again</button>} />
+        <ErrorState
+          body={stats.error.message}
+          action={
+            <button className={buttonClass('outline')} onClick={() => void stats.refetch()}>
+              Try again
+            </button>
+          }
+        />
       ) : (
         <>
           <Stagger className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {d ? (
-              [
-                <Stat key="t" label="Tickets sold" icon="ticket" value={d.stats.ticketsSold.value} changePct={d.stats.ticketsSold.changePct} hint={`vs previous ${days} days`} />,
-                <Stat key="r" label="Revenue" icon="chart" value={d.stats.revenue.value} format={compactRs} changePct={d.stats.revenue.changePct} hint={`vs previous ${days} days`} />,
-                <Stat
-                  key="o"
-                  label="Occupancy (on sale)"
-                  icon="stadium"
-                  value={d.stats.occupancyPct.value}
-                  format={(n) => `${n.toFixed(1)}%`}
-                  changePct={d.stats.occupancyPct.changePct}
-                  changeUnit=" pts"
-                  hint={`since ${days} days ago`}
-                />,
-                <Stat key="c" label="Checked in" icon="scan" value={d.stats.checkIns.value} changePct={d.stats.checkIns.changePct} hint={`vs previous ${days} days`} />,
-              ].map((el, i) => (
-                <StaggerItem key={i} index={i}>
-                  {el}
-                </StaggerItem>
-              ))
-            ) : (
-              Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[134px]" />)
-            )}
+            {d
+              ? [
+                  <Stat
+                    key="t"
+                    label="Tickets sold"
+                    icon="ticket"
+                    value={d.stats.ticketsSold.value}
+                    changePct={d.stats.ticketsSold.changePct}
+                    hint={`vs previous ${days} days`}
+                  />,
+                  <Stat
+                    key="r"
+                    label="Revenue"
+                    icon="chart"
+                    value={d.stats.revenue.value}
+                    format={compactRs}
+                    changePct={d.stats.revenue.changePct}
+                    hint={`vs previous ${days} days`}
+                  />,
+                  <Stat
+                    key="o"
+                    label="Occupancy (on sale)"
+                    icon="stadium"
+                    value={d.stats.occupancyPct.value}
+                    format={(n) => `${n.toFixed(1)}%`}
+                    changePct={d.stats.occupancyPct.changePct}
+                    changeUnit=" pts"
+                    hint={`since ${days} days ago`}
+                  />,
+                  <Stat
+                    key="c"
+                    label="Checked in"
+                    icon="scan"
+                    value={d.stats.checkIns.value}
+                    changePct={d.stats.checkIns.changePct}
+                    hint={`vs previous ${days} days`}
+                  />,
+                ].map((el, i) => (
+                  <StaggerItem key={i} index={i}>
+                    {el}
+                  </StaggerItem>
+                ))
+              : Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[134px]" />)}
           </Stagger>
 
           <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -91,7 +118,11 @@ export function StudioDashboard() {
                 />
               }
             >
-              {d ? <SalesAreaChart key={days} data={d.daily} height={280} /> : <Skeleton className="h-[280px] w-full" />}
+              {d ? (
+                <SalesAreaChart key={days} data={d.daily} height={280} />
+              ) : (
+                <Skeleton className="h-[280px] w-full" />
+              )}
             </ChartCard>
 
             <section className="rounded-[var(--radius-card)] border border-line bg-surface p-5">
@@ -108,11 +139,15 @@ export function StudioDashboard() {
                   ))}
                 </div>
               ) : d.upcoming.length === 0 ? (
-                <p className="py-8 text-center text-sm text-ink-dim">Nothing on sale yet. Create an event to get started.</p>
+                <p className="py-8 text-center text-sm text-ink-dim">
+                  Nothing on sale yet. Create an event to get started.
+                </p>
               ) : (
                 <ul className="divide-y divide-line">
                   {d.upcoming.map((e) => {
-                    const pct = e.capacity ? Math.round(((e.capacity - e.seatsLeft) / e.capacity) * 100) : 0
+                    const pct = e.capacity
+                      ? Math.round(((e.capacity - e.seatsLeft) / e.capacity) * 100)
+                      : 0
                     return (
                       <li key={e.id} className="py-3">
                         <Link to={`/studio/events/${e.id}/bookings`} className="group block">
@@ -124,7 +159,10 @@ export function StudioDashboard() {
                             {formatDate(e.startsAt)} · {formatTime(e.startsAt)} · {e.venueName}
                           </p>
                           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                            <div className="h-full rounded-full bg-brand transition-[width] duration-700" style={{ width: `${pct}%` }} />
+                            <div
+                              className="h-full rounded-full bg-brand transition-[width] duration-700"
+                              style={{ width: `${pct}%` }}
+                            />
                           </div>
                         </Link>
                       </li>
@@ -137,11 +175,30 @@ export function StudioDashboard() {
 
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             {[
-              { to: '/studio/reports', icon: 'trend-up' as const, title: 'Reports', body: 'The four window-function reports.' },
-              { to: '/studio/events', icon: 'calendar' as const, title: 'My events', body: 'Drafts, approvals and attendee lists.' },
-              { to: '/studio/events/new', icon: 'plus' as const, title: 'New event', body: 'Pick a venue template and set prices.' },
+              {
+                to: '/studio/reports',
+                icon: 'trend-up' as const,
+                title: 'Reports',
+                body: 'The four window-function reports.',
+              },
+              {
+                to: '/studio/events',
+                icon: 'calendar' as const,
+                title: 'My events',
+                body: 'Drafts, approvals and attendee lists.',
+              },
+              {
+                to: '/studio/events/new',
+                icon: 'plus' as const,
+                title: 'New event',
+                body: 'Pick a venue template and set prices.',
+              },
             ].map((l) => (
-              <Link key={l.to} to={l.to} className="group flex items-start gap-3 rounded-[var(--radius-card)] border border-line bg-surface p-4 transition-colors hover:border-ink-dim">
+              <Link
+                key={l.to}
+                to={l.to}
+                className="group flex items-start gap-3 rounded-[var(--radius-card)] border border-line bg-surface p-4 transition-colors hover:border-ink-dim"
+              >
                 <span className="grid size-10 place-items-center rounded-xl bg-surface-2 text-brand">
                   <Icon name={l.icon} size={18} />
                 </span>

@@ -21,7 +21,11 @@ export function VenuePreview({ layout, className }: { layout: VenueLayout; class
           <path
             key={a.id}
             d={a.path}
-            fill={a.kind === 'pitch' || a.kind === 'field' ? 'color-mix(in oklab, var(--ok) 22%, transparent)' : 'var(--surface-2)'}
+            fill={
+              a.kind === 'pitch' || a.kind === 'field'
+                ? 'color-mix(in oklab, var(--ok) 22%, transparent)'
+                : 'var(--surface-2)'
+            }
             stroke="var(--line)"
             strokeWidth={1.5}
           />

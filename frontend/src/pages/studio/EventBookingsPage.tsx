@@ -35,7 +35,11 @@ export function EventBookingsPage() {
   const [exporting, setExporting] = useState(false)
 
   const event = useStudioEvent(id)
-  const filters = { q: q || undefined, status: status === 'all' ? undefined : status, tier: tier === 'all' ? undefined : tier }
+  const filters = {
+    q: q || undefined,
+    status: status === 'all' ? undefined : status,
+    tier: tier === 'all' ? undefined : tier,
+  }
   const list = useAttendees(id, { ...filters, page, pageSize: PAGE })
 
   const set = (k: string, v: string) =>
@@ -64,7 +68,10 @@ export function EventBookingsPage() {
         { header: 'Checked in', value: (r) => r.checkedIn },
         { header: 'Booked at', value: (r) => r.createdAt },
       ])
-      const slug = (event.data?.title ?? `event-${id}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+      const slug = (event.data?.title ?? `event-${id}`)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
       downloadCsv(`${slug}-attendees.csv`, csv)
       toast.ok('CSV exported', `${all.items.length.toLocaleString('en-PK')} rows.`)
     } catch (e) {
@@ -92,10 +99,25 @@ export function EventBookingsPage() {
         </div>
       ),
     },
-    { key: 'ref', header: 'Booking', hideOnMobile: true, cell: (r) => <span className="mono text-xs">{r.ref}</span> },
+    {
+      key: 'ref',
+      header: 'Booking',
+      hideOnMobile: true,
+      cell: (r) => <span className="mono text-xs">{r.ref}</span>,
+    },
     { key: 'tier', header: 'Tier', cell: (r) => <TierChip tier={r.tierKey} label={r.tierName} /> },
-    { key: 'qty', header: 'Tickets', align: 'right', cell: (r) => <span className="mono">{r.qty}</span> },
-    { key: 'total', header: 'Total', align: 'right', cell: (r) => <span className="mono">{formatPrice(r.total)}</span> },
+    {
+      key: 'qty',
+      header: 'Tickets',
+      align: 'right',
+      cell: (r) => <span className="mono">{r.qty}</span>,
+    },
+    {
+      key: 'total',
+      header: 'Total',
+      align: 'right',
+      cell: (r) => <span className="mono">{formatPrice(r.total)}</span>,
+    },
     {
       key: 'status',
       header: 'Status',
@@ -126,7 +148,12 @@ export function EventBookingsPage() {
   const s = list.data?.summary
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / PAGE)) : 1
 
-  if (event.isError) return <Container className="py-16"><ErrorState body={event.error.message} /></Container>
+  if (event.isError)
+    return (
+      <Container className="py-16">
+        <ErrorState body={event.error.message} />
+      </Container>
+    )
 
   return (
     <Container className="pb-16">
@@ -137,11 +164,20 @@ export function EventBookingsPage() {
           </Link>
         }
         title={e ? e.title : <Skeleton className="h-12 w-80" />}
-        body={e ? `${formatDate(e.startsAt)} · ${formatTime(e.startsAt)} · ${e.venueName}, ${e.city}` : undefined}
+        body={
+          e
+            ? `${formatDate(e.startsAt)} · ${formatTime(e.startsAt)} · ${e.venueName}, ${e.city}`
+            : undefined
+        }
         actions={
           <div className="flex items-center gap-3">
             {e && <StatusBadge event={e} />}
-            <Button variant="outline" loading={exporting} onClick={() => void exportCsv()} disabled={!list.data?.total}>
+            <Button
+              variant="outline"
+              loading={exporting}
+              onClick={() => void exportCsv()}
+              disabled={!list.data?.total}
+            >
               <Icon name="download" size={16} /> Export CSV
             </Button>
           </div>
@@ -197,7 +233,10 @@ export function EventBookingsPage() {
           label="Tier"
           value={tier}
           onValueChange={(v) => set('tier', v)}
-          options={[{ value: 'all', label: 'Every tier' }, ...(e?.tiers ?? []).map((t) => ({ value: t.tierKey, label: t.name }))]}
+          options={[
+            { value: 'all', label: 'Every tier' },
+            ...(e?.tiers ?? []).map((t) => ({ value: t.tierKey, label: t.name })),
+          ]}
         />
         {list.data && (
           <p className="text-sm text-ink-dim md:ml-auto md:pb-2.5">
@@ -214,19 +253,33 @@ export function EventBookingsPage() {
           columns={columns}
           rowKey={(r) => `${r.ref}-${r.tierKey}`}
           loading={list.isFetching}
-          empty={{ icon: 'users', title: 'No bookings match', body: 'Try another search or filter.' }}
+          empty={{
+            icon: 'users',
+            title: 'No bookings match',
+            body: 'Try another search or filter.',
+          }}
         />
       )}
 
       {pages > 1 && (
         <nav aria-label="Pages" className="mt-4 flex items-center justify-center gap-2">
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => set('page', String(page - 1))}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1}
+            onClick={() => set('page', String(page - 1))}
+          >
             Previous
           </Button>
           <span className="mono px-2 text-sm text-ink-dim">
             {page} / {pages}
           </span>
-          <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => set('page', String(page + 1))}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= pages}
+            onClick={() => set('page', String(page + 1))}
+          >
             Next
           </Button>
         </nav>

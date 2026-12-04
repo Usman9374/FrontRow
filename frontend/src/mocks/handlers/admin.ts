@@ -44,7 +44,13 @@ export const adminHandlers = [
     const daily = dailySeries(listed, 30)
     const today = startOfToday()
     const bookingsToday = listed.reduce(
-      (n, e) => n + new Set(eventBookings(e).filter((b) => b.createdAt >= today).map((b) => b.ref)).size,
+      (n, e) =>
+        n +
+        new Set(
+          eventBookings(e)
+            .filter((b) => b.createdAt >= today)
+            .map((b) => b.ref),
+        ).size,
       0,
     )
     const count = (s: string) => db.events.filter((e) => e.status === s).length
@@ -91,12 +97,18 @@ export const adminHandlers = [
     }
     const patch = parsed.data
     if (u.id === g.user.id && (patch.role !== undefined || patch.status !== undefined))
-      return apiError(422, 'SELF_CHANGE', 'You can’t change your own role or status.', patch.role ? 'role' : 'status')
+      return apiError(
+        422,
+        'SELF_CHANGE',
+        'You can’t change your own role or status.',
+        patch.role ? 'role' : 'status',
+      )
     const before = `${u.role}/${u.status}`
     if (patch.role) u.role = patch.role
     if (patch.status) u.status = patch.status
     // Deactivating signs the user out everywhere.
-    if (patch.status === 'DISABLED') for (const [t, id] of db.sessions) if (id === u.id) db.sessions.delete(t)
+    if (patch.status === 'DISABLED')
+      for (const [t, id] of db.sessions) if (id === u.id) db.sessions.delete(t)
     persist()
     audit({
       actorId: g.user.id,
@@ -132,7 +144,11 @@ export const adminHandlers = [
       const e = db.events.find((x) => x.id === Number(params.id))
       if (!e) return apiError(404, 'NOT_FOUND', 'That event does not exist.')
       if (e.status !== 'PENDING')
-        return apiError(409, 'BAD_STATUS', `Only pending events can be reviewed (this one is ${e.status.toLowerCase()}).`)
+        return apiError(
+          409,
+          'BAD_STATUS',
+          `Only pending events can be reviewed (this one is ${e.status.toLowerCase()}).`,
+        )
       let reason: string | null = null
       if (verb === 'reject') {
         const parsed = RejectBody.safeParse(await request.json().catch(() => null))
@@ -142,8 +158,16 @@ export const adminHandlers = [
         }
         reason = parsed.data.reason
       } else if (new Date(e.saleEnd).getTime() <= Date.now())
-        return apiError(422, 'SALE_CLOSED', 'The sale window has already closed. Ask the organizer to change the dates.')
-      const row = { ...e, status: verb === 'approve' ? ('PUBLISHED' as const) : ('DRAFT' as const), rejectReason: reason }
+        return apiError(
+          422,
+          'SALE_CLOSED',
+          'The sale window has already closed. Ask the organizer to change the dates.',
+        )
+      const row = {
+        ...e,
+        status: verb === 'approve' ? ('PUBLISHED' as const) : ('DRAFT' as const),
+        rejectReason: reason,
+      }
       upsertEvent(row)
       audit({
         actorId: g.user.id,
@@ -171,7 +195,9 @@ export const adminHandlers = [
     const rows = ledger.audit
       .filter((a) => !crid || a.clientRequestId === crid)
       .filter((a) => !action || a.action.startsWith(action))
-      .filter((a) => !q || `${a.actorName} ${a.details} ${a.entityId ?? ''}`.toLowerCase().includes(q))
+      .filter(
+        (a) => !q || `${a.actorName} ${a.details} ${a.entityId ?? ''}`.toLowerCase().includes(q),
+      )
       .slice(-limit)
       .reverse()
       .map((a) => ({ ...a, createdAt: iso(a.createdAt)! }))

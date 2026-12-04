@@ -668,7 +668,6 @@ export const bookingHandlers = [
       return apiError(404, 'NOT_FOUND', 'That ticket does not exist.')
     return HttpResponse.json(ticketView(t))
   }),
-
 ]
 
 // Dev hook: make every active hold run out soon, to demo the amber ring and expiry.

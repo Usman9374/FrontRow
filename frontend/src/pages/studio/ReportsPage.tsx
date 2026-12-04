@@ -9,24 +9,47 @@ import { Select } from '@/components/Select'
 import { EmptyState, ErrorState } from '@/components/States'
 import { Tabs } from '@/components/Tabs'
 import { ChartCard } from '@/features/analytics/ChartCard'
-import { MovingAvgChart, RunningTotalChart, TierRankChart, TrendChart } from '@/features/analytics/charts'
+import {
+  MovingAvgChart,
+  RunningTotalChart,
+  TierRankChart,
+  TrendChart,
+} from '@/features/analytics/charts'
 import { StudioNav } from '@/features/studio/StudioNav'
 import { formatPrice } from '@/lib/format'
 import { Icon } from '@/components/Icon'
 import type { Report } from '@/api/schemas'
 import type { UseQueryResult } from '@tanstack/react-query'
 
-function Body<T extends Report>({ q, render, height = 300 }: { q: UseQueryResult<Report>; render: (r: T) => React.ReactNode; height?: number }) {
+function Body<T extends Report>({
+  q,
+  render,
+  height = 300,
+}: {
+  q: UseQueryResult<Report>
+  render: (r: T) => React.ReactNode
+  height?: number
+}) {
   if (q.isError) return <ErrorState title="Couldn’t load this report" body={q.error.message} />
   if (!q.data) return <Skeleton className="w-full" style={{ height }} />
-  if (q.data.rows.length === 0) return <EmptyState icon="chart" title="No sales yet" body="This report fills in once tickets sell." />
+  if (q.data.rows.length === 0)
+    return (
+      <EmptyState
+        icon="chart"
+        title="No sales yet"
+        body="This report fills in once tickets sell."
+      />
+    )
   return <>{render(q.data as T)}</>
 }
 
 export function ReportsPage() {
   const events = useStudioEvents()
   const listed = useMemo(
-    () => (events.data?.items ?? []).filter((e) => e.status === 'PUBLISHED' || e.status === 'COMPLETED').sort((a, b) => b.revenue - a.revenue),
+    () =>
+      (events.data?.items ?? [])
+        .filter((e) => e.status === 'PUBLISHED' || e.status === 'COMPLETED')
+        .sort((a, b) => b.revenue - a.revenue),
     [events.data],
   )
   const [picked, setPicked] = useState<number | null>(null)
@@ -71,7 +94,11 @@ export function ReportsPage() {
       <StudioNav />
 
       {events.data && listed.length === 0 ? (
-        <EmptyState icon="chart" title="No published events yet" body="Reports appear once one of your events is approved and selling." />
+        <EmptyState
+          icon="chart"
+          title="No published events yet"
+          body="Reports appear once one of your events is approved and selling."
+        />
       ) : (
         <div className="grid gap-6 xl:grid-cols-2">
           <ChartCard
@@ -80,7 +107,10 @@ export function ReportsPage() {
             shows="How each event’s revenue built up day by day since sales opened. Steeper = selling faster."
             sql={running.data?.sql}
           >
-            <Body<Extract<Report, { type: 'running-total' }>> q={running} render={(r) => <RunningTotalChart rows={r.rows.filter((x) => top.has(x.eventId))} />} />
+            <Body<Extract<Report, { type: 'running-total' }>>
+              q={running}
+              render={(r) => <RunningTotalChart rows={r.rows.filter((x) => top.has(x.eventId))} />}
+            />
           </ChartCard>
 
           <ChartCard
@@ -89,7 +119,10 @@ export function ReportsPage() {
             shows="Daily tickets across all your events, smoothed over the last 7 days to show the real trend under weekday noise."
             sql={moving.data?.sql}
           >
-            <Body<Extract<Report, { type: 'moving-avg' }>> q={moving} render={(r) => <MovingAvgChart rows={r.rows} />} />
+            <Body<Extract<Report, { type: 'moving-avg' }>>
+              q={moving}
+              render={(r) => <MovingAvgChart rows={r.rows} />}
+            />
           </ChartCard>
 
           <ChartCard
@@ -134,13 +167,22 @@ export function ReportsPage() {
                       <p className="mb-3 flex items-center gap-2 text-sm">
                         <span
                           className={
-                            last.direction === 'UP' ? 'text-ok' : last.direction === 'DOWN' ? 'text-err' : 'text-ink-dim'
+                            last.direction === 'UP'
+                              ? 'text-ok'
+                              : last.direction === 'DOWN'
+                                ? 'text-err'
+                                : 'text-ink-dim'
                           }
                         >
-                          <Icon name={last.direction === 'DOWN' ? 'trend-down' : 'trend-up'} size={18} />
+                          <Icon
+                            name={last.direction === 'DOWN' ? 'trend-down' : 'trend-up'}
+                            size={18}
+                          />
                         </span>
                         <span>
-                          Latest day: <span className="mono">{last.tickets.toLocaleString('en-PK')}</span> tickets,{' '}
+                          Latest day:{' '}
+                          <span className="mono">{last.tickets.toLocaleString('en-PK')}</span>{' '}
+                          tickets,{' '}
                           <span className="mono">
                             {last.delta > 0 ? '+' : ''}
                             {last.delta.toLocaleString('en-PK')}

@@ -17,7 +17,12 @@ export const NAV: Record<Role | 'GUEST', NavItem[]> = {
     { to: '/me/tickets', label: 'My tickets', icon: 'ticket' },
     { to: '/me/favourites', label: 'Saved', icon: 'heart' },
   ],
-  ORGANIZER: [{ to: '/studio', label: 'Studio', icon: 'chart' }, discover],
+  ORGANIZER: [
+    { to: '/studio', label: 'Studio', icon: 'chart' },
+    { to: '/studio/events', label: 'My events', icon: 'calendar' },
+    { to: '/studio/reports', label: 'Reports', icon: 'trend-up' },
+    discover,
+  ],
   STAFF: [{ to: '/gate', label: 'Gate', icon: 'scan' }, discover],
   ADMIN: [
     { to: '/admin', label: 'Admin', icon: 'shield' },

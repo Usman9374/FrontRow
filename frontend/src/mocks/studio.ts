@@ -54,7 +54,13 @@ function load(): StudioStore {
   } catch {
     /* corrupt storage: start clean */
   }
-  return { v: VERSION, events: [], venues: [], checkIns: [], seq: { event: 1000, venue: 100, checkIn: 1 } }
+  return {
+    v: VERSION,
+    events: [],
+    venues: [],
+    checkIns: [],
+    seq: { event: 1000, venue: 100, checkIn: 1 },
+  }
 }
 
 export const studio: StudioStore = load()

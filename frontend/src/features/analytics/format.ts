@@ -9,3 +9,13 @@ const compact = new Intl.NumberFormat('en-PK', { notation: 'compact', maximumFra
 /** Paisa → "Rs 1.2M" for chart axes. */
 export const compactRs = (paisa: number) => 'Rs ' + compact.format(paisa / 100)
 export const compactN = (n: number) => compact.format(n)
+
+/** Distinct line colours for multi-event charts (brand first, then tier hues). */
+export const SERIES = [
+  'var(--brand)',
+  'var(--tier-premium)',
+  'var(--tier-standard)',
+  'var(--tier-vip)',
+  'var(--tier-general)',
+  'var(--tier-enclosure)',
+]

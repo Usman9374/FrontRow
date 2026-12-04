@@ -11,7 +11,10 @@ const LINKS: { to: string; label: string; icon: IconName; end?: boolean }[] = [
 /** The studio's own sub-navigation, shown under each studio page header. */
 export function StudioNav() {
   return (
-    <nav aria-label="Studio" className="-mt-2 mb-8 flex gap-1 overflow-x-auto rounded-2xl border border-line bg-surface p-1 sm:w-fit">
+    <nav
+      aria-label="Studio"
+      className="-mt-2 mb-8 flex gap-1 overflow-x-auto rounded-2xl border border-line bg-surface p-1 sm:w-fit"
+    >
       {LINKS.map((l) => (
         <NavLink
           key={l.to}

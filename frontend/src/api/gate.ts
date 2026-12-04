@@ -4,7 +4,8 @@ import { GateEventList, ScanList, ScanResponse } from './schemas'
 
 export const gateApi = {
   events: (signal?: AbortSignal) => apiFetch('/gate/events', GateEventList, { signal }),
-  scans: (eventId: number, signal?: AbortSignal) => apiFetch(`/gate/scans?eventId=${eventId}`, ScanList, { signal }),
+  scans: (eventId: number, signal?: AbortSignal) =>
+    apiFetch(`/gate/scans?eventId=${eventId}`, ScanList, { signal }),
   scan: (eventId: number, ticketCode: string) =>
     apiFetch('/gate/scan', ScanResponse, { method: 'POST', body: { eventId, ticketCode } }),
 }
