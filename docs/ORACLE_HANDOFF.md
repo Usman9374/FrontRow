@@ -27,6 +27,7 @@ Prices are stored in paisa (`NUMBER(12)`) to avoid rounding issues. Every table 
 | 13 | `PROMO_CODES` | promo_id, event_id FK (null = all events), code, kind, amount, usage_limit, used_count, valid_from, valid_to | UNIQUE(code), CHECK kind IN ('PERCENT','FIXED'), CHECK used_count <= usage_limit |
 | 14 | `CHECK_INS` | checkin_id, ticket_id FK, staff_id FK, result, scanned_at | CHECK result IN ('ACCEPTED','DUPLICATE','REJECTED') |
 | 15 | `AUDIT_LOG` | audit_id, actor_id, action, entity, entity_id, client_request_id, details, created_at | NOT NULL action |
+| 16 | `FAVOURITES` | user_id FK, event_id FK, created_at | **PK(user_id, event_id)** (saving twice is a no-op) |
 
 3NF notes:
 - Tier price lives in `TICKET_TIERS`, not on every seat.
@@ -85,8 +86,9 @@ Base URL `/api`. JSON only. Auth via an httpOnly cookie or a Bearer token (backe
 | POST | `/auth/login` | public | — | bcrypt/argon2 compare, returns `{ user, token? }` |
 | POST | `/auth/register` | public | — | creates a CUSTOMER |
 | GET | `/auth/me` | any | — | |
-| GET | `/events` | public | view `v_event_listing` | query: `q, category, city, from, to, minPrice, maxPrice, sort, page` |
+| GET | `/events` | public | view `v_event_listing` | query: `q, category, city, from, to, minPrice, maxPrice, sort, page, pageSize`. `from`/`to` are `yyyy-mm-dd`, inclusive. Prices are paisa; an event matches when any tier is inside the range (`price_to >= minPrice AND price_from <= maxPrice`). Returns `{ items, total, page, pageSize }`. |
 | GET | `/events/:id` | public | | includes tiers + price range |
+| GET | `/cities` | public | `SELECT DISTINCT city` over published events | `{ items: string[] }`, for the discover filter |
 | GET | `/events/:id/layout` | public | hierarchical query VENUES → ZONES → SEATS | `VenueLayout` (see ROADMAP §3 and `api/schemas.ts`), cache it per venue |
 | GET | `/events/:id/seat-status` | public | `EVENT_SEATS` | `{ version, full, seats: { [seatId]: status }, zones: { [zoneId]: { left, capacity } } }`. No `since`: full snapshot listing only non-available seats. `?since=v`: only seats changed after version `v` (`full: false`, freed seats come back as `available`); if `v` is too old, send a full snapshot. The client polls every 3s. |
 | POST | `/holds` | customer | `sp_hold_seats` | body `{ eventId, seatIds[], standing:[{zoneId, qty}], requestId }` → `{ holdId, holdUntil, serverNow }` |
@@ -94,6 +96,8 @@ Base URL `/api`. JSON only. Auth via an httpOnly cookie or a Bearer token (backe
 | POST | `/promo/validate` | customer | `fn_apply_promo` | `{ code, eventId, subtotal }` → `{ discount }` |
 | POST | `/bookings` | customer | **`sp_book_seats`** | header/body `client_request_id`; 201 new, 200 replay, 409 `IDEMPOTENCY_CONFLICT`, 409 `SEAT_TAKEN`, 422 validation |
 | GET | `/me/bookings` | customer | | |
+| GET | `/me/favourites` | customer | `FAVOURITES` | `{ ids: number[], items: Event[] }` (published events only, soonest first) |
+| PUT / DELETE | `/me/favourites/:eventId` | customer | `FAVOURITES` | save / unsave, idempotent; returns the same shape as GET. 401 signed out, 403 other roles, 404 unknown event |
 | POST | `/bookings/:id/cancel` | customer | `sp_cancel_booking` | |
 | GET | `/me/tickets`, `/tickets/:code` | customer | | |
 | GET/POST | `/events/:id/reviews` | public / customer | **MongoDB** | POST only if the user has a ticket for the event |

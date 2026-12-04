@@ -349,9 +349,9 @@ Build:
 - Favourites (heart with a pop animation), `/me/favourites`.
 
 Done when:
-- [ ] Card → detail → seats feels like one continuous motion.
-- [ ] 3D works on a normal laptop, and the fallback works with 3D disabled.
-- [ ] Filters survive a page refresh (they're in the URL).
+- [x] Card → detail → seats feels like one continuous motion.
+- [x] 3D works on a normal laptop, and the fallback works with 3D disabled.
+- [x] Filters survive a page refresh (they're in the URL).
 
 Size: one session.
 
