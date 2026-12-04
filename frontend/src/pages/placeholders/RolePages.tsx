@@ -1,9 +1,8 @@
 // Role homes for phase 1: real layouts with honest "coming in phase N" content,
 // so guards and navigation can be demoed now. Each is replaced in its own phase.
 
-import { useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { Badge } from '@/components/Badge'
-import { Button } from '@/components/Button'
 import { Icon, type IconName } from '@/components/Icon'
 import { Container, PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/States'
@@ -118,21 +117,14 @@ export function AdminPage() {
         icon="shield"
         title="Admin tools arrive in phase 5"
         body="Users table, approval queue and the audit-log viewer."
-      />
-    </Container>
-  )
-}
-
-export function TicketsPage() {
-  const navigate = useNavigate()
-  return (
-    <Container>
-      <PageHeader eyebrow="Wallet" title="My tickets" actions={<Welcome />} />
-      <EmptyState
-        icon="ticket"
-        title="No tickets yet"
-        body="Booking opens in phase 4. Your QR tickets will live here."
-        action={<Button onClick={() => navigate('/events')}>Find an event</Button>}
+        action={
+          <Link
+            to="/dev/retry-lab"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-medium text-brand-ink"
+          >
+            Open the Retry Lab (T09–T11)
+          </Link>
+        }
       />
     </Container>
   )

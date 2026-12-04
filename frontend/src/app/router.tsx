@@ -7,7 +7,7 @@ import { NotFoundPage } from '@/pages/errors/ForbiddenPage'
 import { LandingPage } from '@/pages/landing/LandingPage'
 import { EventPage } from '@/pages/event/EventPage'
 import { FavouritesPage } from '@/pages/favourites/FavouritesPage'
-import { AdminPage, GatePage, StudioPage, TicketsPage } from '@/pages/placeholders/RolePages'
+import { AdminPage, GatePage, StudioPage } from '@/pages/placeholders/RolePages'
 import { RequireRole } from './guards'
 import { RootLayout } from './RootLayout'
 
@@ -26,13 +26,50 @@ export const router = createBrowserRouter([
       },
       { path: '/login', element: <LoginPage /> },
       { path: '/register', element: <RegisterPage /> },
+      // Checkout and the wallet (QR codes) load on demand.
+      {
+        path: '/checkout/:holdId',
+        lazy: () =>
+          import('@/pages/checkout/CheckoutPage').then((m) => ({
+            Component: () => (
+              <RequireRole roles={['CUSTOMER']}>
+                <m.CheckoutPage />
+              </RequireRole>
+            ),
+          })),
+      },
       {
         path: '/me/tickets',
-        element: (
-          <RequireRole roles={['CUSTOMER']}>
-            <TicketsPage />
-          </RequireRole>
-        ),
+        lazy: () =>
+          import('@/pages/tickets/WalletPage').then((m) => ({
+            Component: () => (
+              <RequireRole roles={['CUSTOMER']}>
+                <m.WalletPage />
+              </RequireRole>
+            ),
+          })),
+      },
+      {
+        path: '/me/tickets/:code',
+        lazy: () =>
+          import('@/pages/tickets/WalletPage').then((m) => ({
+            Component: () => (
+              <RequireRole roles={['CUSTOMER']}>
+                <m.TicketDetailPage />
+              </RequireRole>
+            ),
+          })),
+      },
+      {
+        path: '/me/bookings',
+        lazy: () =>
+          import('@/pages/bookings/BookingsPage').then((m) => ({
+            Component: () => (
+              <RequireRole roles={['CUSTOMER']}>
+                <m.BookingsPage />
+              </RequireRole>
+            ),
+          })),
       },
       {
         path: '/me/favourites',
@@ -72,6 +109,17 @@ export const router = createBrowserRouter([
         lazy: () =>
           import('@/pages/dev/VenuePlaygroundPage').then((m) => ({
             Component: m.VenuePlaygroundPage,
+          })),
+      },
+      {
+        path: '/dev/retry-lab',
+        lazy: () =>
+          import('@/pages/dev/RetryLabPage').then((m) => ({
+            Component: () => (
+              <RequireRole roles={['ADMIN']}>
+                <m.RetryLabPage />
+              </RequireRole>
+            ),
           })),
       },
       { path: '*', element: <NotFoundPage /> },
