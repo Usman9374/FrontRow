@@ -24,6 +24,12 @@ export function setTokenGetter(fn: () => string | null) {
   getToken = fn
 }
 
+let onUnauthorized: () => void = () => {}
+/** Called when an authenticated request gets a 401 (the session has ended on the server). */
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn
+}
+
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export async function apiFetch<S extends z.ZodType>(
@@ -60,6 +66,8 @@ export async function apiFetch<S extends z.ZodType>(
 
   if (!res.ok) {
     const parsed = ApiErrorBody.safeParse(json)
+    // Only for calls that carried credentials: a wrong password at login is a 401 too.
+    if (res.status === 401 && token && !path.startsWith('/auth/')) onUnauthorized()
     if (parsed.success) {
       const e = parsed.data.error
       throw new ApiError(res.status, e.code, e.message, e.field)

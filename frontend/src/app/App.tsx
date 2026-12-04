@@ -1,24 +1,34 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'motion/react'
 import { useEffect } from 'react'
 import { RouterProvider } from 'react-router'
-import { ApiError } from '@/api/client'
+import { setUnauthorizedHandler } from '@/api/client'
 import { Toaster } from '@/components/Toast'
 import { useSession } from '@/features/auth/session'
 import { useSettings } from '@/features/settings/settings'
+import { queryClient, resetClientState } from './queryClient'
 import { router } from './router'
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      refetchOnWindowFocus: false,
-      // Don't retry client errors (4xx); a couple of retries for network/5xx.
-      retry: (count, err) =>
-        !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 2,
-    },
-  },
+const USE_MOCKS = import.meta.env.VITE_USE_MOCKS !== 'false'
+
+// A 401 while signed in means the session ended on the server (expired, or an admin
+// deactivated the account): sign out here too and ask to sign in again.
+setUnauthorizedHandler(() => {
+  if (!useSession.getState().user) return
+  resetClientState()
+  useSession.setState({ user: null, token: null })
+  const here = router.state.location
+  router.navigate(`/login?next=${encodeURIComponent(here.pathname + here.search)}`, {
+    replace: true,
+  })
 })
+
+// Mock mode: when another tab changes the mock database (an admin approving, an organizer
+// submitting), refresh this tab's data so the roles can be demoed side by side.
+if (USE_MOCKS && typeof window !== 'undefined')
+  window.addEventListener('storage', (e) => {
+    if (e.key?.startsWith('frontrow.mockdb')) void queryClient.invalidateQueries()
+  })
 
 function Splash() {
   return (

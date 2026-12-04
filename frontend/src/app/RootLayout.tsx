@@ -12,6 +12,7 @@ import { cn } from '@/lib/cn'
 import { PageTransition } from '@/motion/primitives'
 import { springSoft } from '@/motion/tokens'
 import { NAV } from './nav'
+import { resetClientState } from './queryClient'
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -173,9 +174,11 @@ function UserMenu() {
           <Popover.Close asChild>
             <button
               onClick={async () => {
+                // Leave the page first, so a guarded page doesn't bounce to /login on the way out.
+                navigate('/')
+                resetClientState()
                 await signOut()
                 toast.ok('Signed out', 'See you at the next event.')
-                navigate('/')
               }}
               className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-ink-dim transition-colors hover:bg-surface-2 hover:text-ink"
             >
@@ -339,7 +342,7 @@ export function RootLayout() {
   const location = useLocation()
   const outlet = useOutlet()
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-brand focus:px-3 focus:py-2 focus:text-brand-ink"
@@ -347,7 +350,7 @@ export function RootLayout() {
         Skip to content
       </a>
       <TopNav />
-      <main id="main" className="relative flex-1 pb-24 md:pb-0">
+      <main id="main" className="relative flex-1">
         {/* popLayout: the next page mounts while the old one leaves, so shared elements
             (the event poster) can morph from the card into the page header. */}
         <AnimatePresence mode="popLayout" initial={false}>

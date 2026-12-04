@@ -31,9 +31,20 @@ function handleServerError<T extends FieldValues>(
   toast.err("Couldn't complete that", message)
 }
 
+/** Where to go after signing in: a safe same-site `?next=` path, else the role's home. */
+function useNextPath() {
+  const [params] = useSearchParams()
+  return (role: Role) => {
+    const next = params.get('next')
+    const safe =
+      next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
+    return safe ? next : ROLE_HOME[role]
+  }
+}
+
 function useAfterAuth() {
   const navigate = useNavigate()
-  const [params] = useSearchParams()
+  const nextPath = useNextPath()
   const signIn = useSession((s) => s.signIn)
   return (user: User, token: string | undefined, verb: string) => {
     signIn(user, token)
@@ -41,10 +52,7 @@ function useAfterAuth() {
       `${verb}, ${user.fullName.split(' ')[0]}`,
       `Signed in as ${ROLE_LABEL[user.role].toLowerCase()}.`,
     )
-    const next = params.get('next')
-    navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : ROLE_HOME[user.role], {
-      replace: true,
-    })
+    navigate(nextPath(user.role), { replace: true })
   }
 }
 
@@ -60,7 +68,9 @@ function AuthShell({
   aside?: ReactNode
 }) {
   const user = useSession((s) => s.user)
-  if (user) return <Navigate to={ROLE_HOME[user.role]} replace />
+  const nextPath = useNextPath()
+  // Same target as useAfterAuth, so this redirect can't race the one after signing in.
+  if (user) return <Navigate to={nextPath(user.role)} replace />
   return (
     <div className="mx-auto grid min-h-[calc(100dvh-4rem)] max-w-6xl items-center gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_440px]">
       <Reveal className="hidden lg:block">

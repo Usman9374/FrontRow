@@ -30,16 +30,15 @@ export const useSession = create<SessionState>()(
         set({ user: null, token: null })
       },
       bootstrap: async () => {
-        if (!get().token) {
-          set({ ready: true, user: null })
-          return
-        }
+        // Always ask the server, even without a stored token: a backend that uses an
+        // httpOnly session cookie instead of a Bearer token is recognised this way.
         try {
           const { user } = await authApi.me()
           set({ user, ready: true })
         } catch (e) {
-          // Expired/invalid token → signed out. Network errors keep the cached user.
+          // 401 → signed out. A network error keeps a cached user only if we had a token.
           if (e instanceof ApiError && e.status === 401) set({ user: null, token: null })
+          else if (!get().token) set({ user: null })
           set({ ready: true })
         }
       },
