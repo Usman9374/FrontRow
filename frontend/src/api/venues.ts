@@ -15,10 +15,11 @@ export const venuesApi = {
 }
 
 /** The layout never changes during a visit, so it is fetched once and kept. */
-export const useEventLayout = (eventId: number) =>
+export const useEventLayout = (eventId: number | undefined) =>
   useQuery({
     queryKey: ['layout', eventId],
-    queryFn: ({ signal }) => venuesApi.layout(eventId, signal),
+    queryFn: ({ signal }) => venuesApi.layout(eventId!, signal),
+    enabled: eventId !== undefined && Number.isFinite(eventId),
     staleTime: Infinity,
     gcTime: 10 * 60_000,
   })

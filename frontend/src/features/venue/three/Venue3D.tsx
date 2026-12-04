@@ -349,6 +349,8 @@ export interface Venue3DProps {
   tierName?: (t: TierKey) => string
   /** Called once the camera has flown into the clicked stand. */
   onEnterZone?: (zone: Zone) => void
+  /** Called once the first frame is on screen. */
+  onReady?: () => void
   className?: string
 }
 
@@ -359,6 +361,7 @@ export default function Venue3D({
   priceOf,
   tierName,
   onEnterZone,
+  onReady,
   className,
 }: Venue3DProps) {
   const pal = useMapPalette()
@@ -369,7 +372,7 @@ export default function Venue3D({
   const R = scene.radius
   const camPos: [number, number, number] =
     mode === 'hero'
-      ? [scene.focus[0] + R * 0.95, R * 0.5, scene.focus[2] + R * 0.95]
+      ? [scene.focus[0] + R * 0.45, R * 0.62, scene.focus[2] + R * 1.55]
       : [scene.focus[0], R * 1.1, scene.focus[2] + R * 1.55]
 
   useEffect(() => {
@@ -388,6 +391,7 @@ export default function Venue3D({
         camera={{ fov: 40, position: camPos, near: 0.5, far: R * 12 }}
         gl={{ antialias: true, alpha: mode === 'hero' }}
         onPointerMissed={() => setHover(null)}
+        onCreated={() => requestAnimationFrame(() => onReady?.())}
       >
         {mode === 'explore' && <color attach="background" args={[pal.bg]} />}
         <fog attach="fog" args={[pal.bg, R * 1.4, R * 4]} />

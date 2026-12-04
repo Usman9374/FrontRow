@@ -1,6 +1,8 @@
-import { motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
+import { lazy, Suspense, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useEvents } from '@/api/events'
+import { useEventLayout } from '@/api/venues'
 import { Button } from '@/components/Button'
 import { CATEGORY } from '@/components/categories'
 import { EventCard, EventCardSkeleton } from '@/components/EventCard'
@@ -12,8 +14,12 @@ import { TIER_ORDER } from '@/components/tiers'
 import { CountUp, Reveal, Stagger, StaggerItem } from '@/motion/primitives'
 import { dur, ease } from '@/motion/tokens'
 import { useReducedMotion } from '@/motion/useReducedMotion'
+import { useCan3D } from '@/features/venue/three/canUse3D'
+import { useSmoothScroll } from '@/lib/useSmoothScroll'
 
-/** Placeholder hero art: stadium rings that light up. Phase 3 swaps in the 3D stadium. */
+const Venue3D = lazy(() => import('@/features/venue/three/Venue3D'))
+
+/** 2D hero art: stadium rings that light up. Shown while 3D loads, or when 3D is off. */
 function HeroRings() {
   const reduced = useReducedMotion()
   const rings = [
@@ -75,7 +81,49 @@ function HeroRings() {
   )
 }
 
+/** The 3D stadium at dusk, slowly turning; floodlights flicker on, brighter as you scroll. */
+function HeroStadium() {
+  const can3D = useCan3D()
+  const cricket = useEvents({ category: 'cricket', pageSize: 1 })
+  const layout = useEventLayout(can3D ? cricket.data?.items[0]?.id : undefined)
+  const [ready, setReady] = useState(false)
+  return (
+    <div className="relative aspect-[5/4] w-full">
+      <AnimatePresence>
+        {!ready && (
+          <motion.div
+            key="rings"
+            className="absolute inset-0 grid place-items-center"
+            exit={{ opacity: 0, scale: 0.96 }}
+            transition={{ duration: dur.slow }}
+          >
+            <HeroRings />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {can3D && layout.data && (
+        <Suspense fallback={null}>
+          <motion.div
+            className="absolute inset-0 [mask-image:radial-gradient(closest-side,black_72%,transparent)]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: ready ? 1 : 0 }}
+            transition={{ duration: dur.epic, ease: ease.out }}
+          >
+            <Venue3D
+              mode="hero"
+              layout={layout.data}
+              className="h-full w-full"
+              onReady={() => setReady(true)}
+            />
+          </motion.div>
+        </Suspense>
+      )}
+    </div>
+  )
+}
+
 export function LandingPage() {
+  useSmoothScroll()
   const navigate = useNavigate()
   const featured = useEvents({ sort: 'popular', pageSize: 6 })
 
@@ -126,8 +174,8 @@ export function LandingPage() {
           </div>
           <Reveal delay={0.1} y={30} className="relative">
             <div className="absolute inset-0 -z-10 rounded-full bg-[radial-gradient(closest-side,var(--brand-glow),transparent)] blur-2xl" />
-            <HeroRings />
-            <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <HeroStadium />
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
               {TIER_ORDER.map((t) => (
                 <TierChip key={t} tier={t} />
               ))}

@@ -249,11 +249,57 @@ function BottomBar() {
 }
 
 function Footer() {
+  const cols = [
+    {
+      title: 'Explore',
+      links: [
+        { to: '/events', label: 'All events' },
+        { to: '/events?category=cricket', label: 'Cricket' },
+        { to: '/events?category=concert', label: 'Concerts' },
+        { to: '/events?category=theatre', label: 'Theatre' },
+      ],
+    },
+    {
+      title: 'Your account',
+      links: [
+        { to: '/me/tickets', label: 'My tickets' },
+        { to: '/me/favourites', label: 'Saved events' },
+        { to: '/login', label: 'Sign in' },
+      ],
+    },
+    {
+      title: 'Behind the scenes',
+      links: [
+        { to: '/dev/venues', label: 'Venue playground' },
+        { to: '/dev/ui', label: 'UI kit' },
+      ],
+    },
+  ]
   return (
     <footer className="mt-24 border-t border-line/70">
-      <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-10 text-sm text-ink-dim sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <Logo />
-        <p>IT433 semester project · Pick your exact seat, get your ticket.</p>
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_repeat(3,1fr)]">
+        <div className="space-y-3">
+          <Logo />
+          <p className="max-w-xs text-sm text-ink-dim">
+            Pick your exact seat on a live venue map, hold it for ten minutes, walk in with a QR
+            ticket.
+          </p>
+          <p className="mono text-xs text-ink-dim">IT433 semester project</p>
+        </div>
+        {cols.map((c) => (
+          <div key={c.title}>
+            <p className="mono mb-3 text-xs tracking-[0.18em] text-ink-dim uppercase">{c.title}</p>
+            <ul className="space-y-2 text-sm">
+              {c.links.map((l) => (
+                <li key={l.to}>
+                  <Link to={l.to} className="text-ink-dim transition-colors hover:text-ink">
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </div>
     </footer>
   )
