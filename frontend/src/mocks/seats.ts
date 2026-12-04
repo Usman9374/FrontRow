@@ -154,6 +154,7 @@ export function statusSince(st: EventSeatState, since: number | null) {
 
 function randomAvailable(st: EventSeatState, rand: () => number) {
   const seated = st.layout.zones.filter((z) => !z.standing && z.rows.length)
+  if (!seated.length) return null // an all-standing venue (open ground)
   for (let tries = 0; tries < 12; tries++) {
     const z = seated[Math.floor(rand() * seated.length)]
     const r = z.rows[Math.floor(rand() * z.rows.length)]
