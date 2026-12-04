@@ -1,5 +1,5 @@
 import { animate, motion, useInView, type HTMLMotionProps, type Variants } from 'motion/react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { cn } from '@/lib/cn'
 import { dur, ease, springPop, staggerDelay } from './tokens'
 import { useReducedMotion } from './useReducedMotion'
@@ -83,13 +83,17 @@ export function StaggerItem({
 export function PageTransition({
   children,
   className,
+  ref,
 }: {
   children: ReactNode
   className?: string
+  /** AnimatePresence's popLayout measures the leaving page through this. */
+  ref?: Ref<HTMLDivElement>
 }) {
   const reduced = useReducedMotion()
   return (
     <motion.div
+      ref={ref}
       className={className}
       initial={{ opacity: 0, y: reduced ? 0 : 10, filter: reduced ? 'none' : 'blur(4px)' }}
       animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}

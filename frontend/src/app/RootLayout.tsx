@@ -1,7 +1,9 @@
 import * as Popover from '@radix-ui/react-popover'
 import { AnimatePresence, motion } from 'motion/react'
-import { Link, NavLink, useLocation, useNavigate, useOutlet } from 'react-router'
+import { Link, NavLink, ScrollRestoration, useLocation, useNavigate, useOutlet } from 'react-router'
 import { Button } from '@/components/Button'
+import { CommandPalette } from '@/components/CommandPalette'
+import { isMac, useCommandPalette } from '@/components/paletteStore'
 import { Icon } from '@/components/Icon'
 import { toast } from '@/components/toasts'
 import { ROLE_LABEL, useSession } from '@/features/auth/session'
@@ -69,6 +71,33 @@ function ThemeToggle() {
         </motion.span>
       </AnimatePresence>
     </Button>
+  )
+}
+
+function SearchButton() {
+  const setOpen = useCommandPalette((s) => s.setOpen)
+  return (
+    <>
+      <button
+        onClick={() => setOpen(true)}
+        className="mr-1 hidden h-9 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-ink-dim transition-colors hover:border-ink-dim/50 hover:text-ink lg:flex"
+        aria-label="Quick search"
+      >
+        <Icon name="search" size={16} /> Search
+        <kbd className="mono ml-4 rounded-md border border-line px-1.5 text-[11px]">
+          {isMac() ? '⌘K' : 'Ctrl K'}
+        </kbd>
+      </button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="lg:hidden"
+        onClick={() => setOpen(true)}
+        aria-label="Quick search"
+      >
+        <Icon name="search" />
+      </Button>
+    </>
   )
 }
 
@@ -195,6 +224,7 @@ function TopNav() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-1">
+          <SearchButton />
           <MotionToggle />
           <ThemeToggle />
           <div className="ml-1.5">
@@ -317,13 +347,19 @@ export function RootLayout() {
         Skip to content
       </a>
       <TopNav />
-      <main id="main" className="flex-1 pb-24 md:pb-0">
-        <AnimatePresence mode="wait" initial={false}>
+      <main id="main" className="relative flex-1 pb-24 md:pb-0">
+        {/* popLayout: the next page mounts while the old one leaves, so shared elements
+            (the event poster) can morph from the card into the page header. */}
+        <AnimatePresence mode="popLayout" initial={false}>
           <PageTransition key={location.pathname}>{outlet}</PageTransition>
         </AnimatePresence>
       </main>
       <Footer />
       <BottomBar />
+      <CommandPalette />
+      {/* New page → top; back → where you were. Keyed by path so filter changes
+          (search params) don't jump the list back to the top. */}
+      <ScrollRestoration getKey={(loc) => loc.pathname} />
     </div>
   )
 }
