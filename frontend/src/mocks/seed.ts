@@ -92,7 +92,7 @@ export const seedVenues: DbVenue[] = venueDefs.map((v) => ({
 
 const rs = (rupees: number) => rupees * 100
 
-const tierSets: Record<DbVenue['kind'], Tier[]> = {
+export const tierSets: Record<DbVenue['kind'], Tier[]> = {
   stadium: [
     { tierKey: 'vip', name: 'Pavilion Box', price: rs(15000) },
     { tierKey: 'premium', name: 'Premium Stand', price: rs(6000) },
@@ -182,6 +182,35 @@ export type DbEvent = Event & {
   organizerId: number
   /** Target share sold, used to fill the seat map when the event is first opened. */
   soldPct: number
+  description: string
+  endsAt: string
+  saleStart: string
+  saleEnd: string
+  maxPerOrder: number
+  posterUrl: string | null
+  /** Set when an admin sends the event back; the event returns to DRAFT. */
+  rejectReason: string | null
+  createdAt: string
+}
+
+const DAY_MS = 86_400_000
+
+/** Sale window, end time and copy for seed events (organizer-made events set these in the form). */
+function seedDetails(title: string, subtitle: string, start: string) {
+  const s = new Date(start).getTime()
+  const now = Date.now()
+  // Sales opened 60 days before the event, but at least 14 days ago, so every event has history.
+  const saleStart = Math.min(s - 60 * DAY_MS, now - 14 * DAY_MS)
+  return {
+    description: `${subtitle}. ${title} — doors open an hour before the start. Bring your QR ticket; it is scanned at the gate.`,
+    endsAt: new Date(s + 3 * 3_600_000).toISOString(),
+    saleStart: new Date(saleStart).toISOString(),
+    saleEnd: new Date(s - 30 * 60_000).toISOString(),
+    maxPerOrder: 6,
+    posterUrl: null,
+    rejectReason: null,
+    createdAt: new Date(saleStart - 3 * DAY_MS).toISOString(),
+  }
 }
 
 /** Events that already happened: not listed, but their pages, tickets and reviews stay. */
@@ -215,6 +244,7 @@ export function buildSeedEvents(): DbEvent[] {
         capacity: venue.capacity,
         seatsLeft: Math.round(venue.capacity * (1 - soldPct)),
         soldPct,
+        ...seedDetails(title, subtitle, startsAt(days, hour)),
       } satisfies DbEvent
     },
   )
@@ -240,6 +270,7 @@ export function buildSeedEvents(): DbEvent[] {
       capacity: venue.capacity,
       seatsLeft: Math.round(venue.capacity * (1 - soldPct)),
       soldPct,
+      ...seedDetails(title, subtitle, startsAt(days, hour)),
     } satisfies DbEvent
   })
   return [...upcoming, ...past]

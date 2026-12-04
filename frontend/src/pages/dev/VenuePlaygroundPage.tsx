@@ -14,62 +14,10 @@ import {
 } from '@/features/venue/generators'
 import { Legend } from '@/features/venue/map/Legend'
 import { VenueMap } from '@/features/venue/map/VenueMap'
+import { ParamControl as Control } from '@/features/venue/params/ParamControl'
+import { VENUE_FIELDS as FIELDS } from '@/features/venue/params/fields'
 import type { Seat, SeatStatus, VenueKind, Zone } from '@/features/venue/types'
-import { cn } from '@/lib/cn'
 import { toast } from '@/components/toasts'
-
-type Field =
-  | { key: string; label: string; type: 'range'; min: number; max: number; step?: number }
-  | { key: string; label: string; type: 'toggle' }
-  | { key: string; label: string; type: 'choice'; options: string[] }
-
-const FIELDS: Record<VenueKind, Field[]> = {
-  stadium: [
-    { key: 'field', label: 'Field', type: 'choice', options: ['oval', 'rect'] },
-    { key: 'stands', label: 'Stands', type: 'range', min: 4, max: 12 },
-    { key: 'gapDeg', label: 'Gap between stands (°)', type: 'range', min: 0, max: 10, step: 0.5 },
-    { key: 'tiers', label: 'Tiers', type: 'choice', options: ['1', '2'] },
-    { key: 'rowsPerTier', label: 'Rows per tier', type: 'range', min: 4, max: 40 },
-    { key: 'seatSpacing', label: 'Seat spacing', type: 'range', min: 6, max: 14, step: 0.5 },
-    { key: 'rowSpacing', label: 'Row spacing', type: 'range', min: 7, max: 16, step: 0.5 },
-    { key: 'aisleEvery', label: 'Aisle every N seats', type: 'range', min: 0, max: 30 },
-    { key: 'pavilion', label: 'Pavilion boxes', type: 'toggle' },
-  ],
-  arena: [
-    { key: 'stageWidth', label: 'Stage width', type: 'range', min: 240, max: 700, step: 10 },
-    { key: 'pitDepth', label: 'Front pit depth', type: 'range', min: 40, max: 240, step: 10 },
-    { key: 'floorDepth', label: 'GA floor depth', type: 'range', min: 100, max: 500, step: 10 },
-    { key: 'wrapDeg', label: 'Bowl wrap (°)', type: 'range', min: 140, max: 320, step: 5 },
-    { key: 'sections', label: 'Sections', type: 'range', min: 3, max: 16 },
-    { key: 'lowerRows', label: 'Lower rows', type: 'range', min: 4, max: 30 },
-    { key: 'upperRows', label: 'Upper rows', type: 'range', min: 4, max: 30 },
-  ],
-  theatre: [
-    { key: 'orchestraRows', label: 'Orchestra rows', type: 'range', min: 4, max: 30 },
-    { key: 'mezzanineRows', label: 'Mezzanine rows', type: 'range', min: 2, max: 16 },
-    { key: 'balconyRows', label: 'Balcony rows', type: 'range', min: 2, max: 16 },
-    { key: 'fanDeg', label: 'Fan angle (°)', type: 'range', min: 40, max: 140 },
-    { key: 'aisles', label: 'Aisles', type: 'range', min: 0, max: 3 },
-    { key: 'seatSpacing', label: 'Seat spacing', type: 'range', min: 8, max: 16, step: 0.5 },
-    { key: 'rowSpacing', label: 'Row spacing', type: 'range', min: 9, max: 20, step: 0.5 },
-  ],
-  ground: [
-    { key: 'twoStages', label: 'Second stage', type: 'toggle' },
-    { key: 'vipCapacity', label: 'VIP capacity', type: 'range', min: 100, max: 5000, step: 100 },
-    { key: 'gaCapacity', label: 'GA capacity', type: 'range', min: 1000, max: 40000, step: 500 },
-    { key: 'gaAreas', label: 'GA areas', type: 'range', min: 1, max: 4 },
-  ],
-  hall: [
-    { key: 'mode', label: 'Layout', type: 'choice', options: ['rows', 'tables'] },
-    { key: 'rows', label: 'Rows', type: 'range', min: 4, max: 40 },
-    { key: 'cols', label: 'Seats per row', type: 'range', min: 6, max: 50 },
-    { key: 'aisleCount', label: 'Aisles', type: 'range', min: 0, max: 4 },
-    { key: 'premiumRows', label: 'Front (premium) rows', type: 'range', min: 0, max: 12 },
-    { key: 'tables', label: 'Tables', type: 'range', min: 2, max: 36 },
-    { key: 'seatsPerTable', label: 'Seats per table', type: 'range', min: 4, max: 12 },
-    { key: 'gaCapacity', label: 'Standing at back', type: 'range', min: 0, max: 400, step: 10 },
-  ],
-}
 
 const DEMO_PRICES: Record<TierKey, number> = {
   vip: 1500000,
@@ -276,77 +224,6 @@ function Stat({ label, value }: { label: string; value: string }) {
     <div className="rounded-xl bg-surface-2 px-3 py-2">
       <dt className="text-[11px] text-ink-dim">{label}</dt>
       <dd className="mono font-semibold">{value}</dd>
-    </div>
-  )
-}
-
-function Control({
-  field,
-  value,
-  onChange,
-  format,
-}: {
-  field: Field
-  value: unknown
-  onChange: (v: unknown) => void
-  format?: (v: number) => string
-}) {
-  const id = `ctl-${field.key}`
-  if (field.type === 'toggle')
-    return (
-      <label htmlFor={id} className="flex cursor-pointer items-center justify-between text-sm">
-        {field.label}
-        <input
-          id={id}
-          type="checkbox"
-          checked={Boolean(value)}
-          onChange={(e) => onChange(e.target.checked)}
-          className="size-4 accent-[var(--brand)]"
-        />
-      </label>
-    )
-  if (field.type === 'choice')
-    return (
-      <div className="space-y-1.5">
-        <span className="text-sm">{field.label}</span>
-        <div className="flex gap-1 rounded-xl bg-surface-2 p-1">
-          {field.options.map((o) => {
-            const on = String(value) === o
-            return (
-              <button
-                key={o}
-                type="button"
-                aria-pressed={on}
-                onClick={() => onChange(typeof value === 'number' ? Number(o) : o)}
-                className={cn(
-                  'h-8 flex-1 rounded-lg text-sm capitalize transition-colors',
-                  on ? 'bg-surface text-ink shadow-1' : 'text-ink-dim hover:text-ink',
-                )}
-              >
-                {o}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-    )
-  const n = Number(value)
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={id} className="flex items-baseline justify-between text-sm">
-        {field.label}
-        <span className="mono text-xs text-ink-dim">{format ? format(n) : n}</span>
-      </label>
-      <input
-        id={id}
-        type="range"
-        min={field.min}
-        max={field.max}
-        step={field.step ?? 1}
-        value={n}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-[var(--brand)]"
-      />
     </div>
   )
 }

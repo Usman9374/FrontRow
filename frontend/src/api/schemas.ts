@@ -66,6 +66,9 @@ export const Event = z.object({
   priceTo: z.number(),
   seatsLeft: z.number(),
   capacity: z.number(),
+  /** An uploaded poster (organizer studio). Without one the card draws a generated poster. */
+  posterUrl: z.string().nullish(),
+  description: z.string().optional(),
 })
 export type Event = z.infer<typeof Event>
 
@@ -325,3 +328,250 @@ export const AuditRow = z.object({
 })
 export type AuditRow = z.infer<typeof AuditRow>
 export const AuditList = z.object({ items: z.array(AuditRow) })
+
+// ── Organizer studio ─────────────────────────────────────────────────────────────────
+
+export const VenueKind = z.enum(['stadium', 'arena', 'theatre', 'ground', 'hall'])
+export type VenueKind = z.infer<typeof VenueKind>
+
+const dateString = (msg: string) =>
+  z.string().refine((s) => s !== '' && !Number.isNaN(new Date(s).getTime()), msg)
+
+/** Max length of an uploaded poster as a data URL (~1 MB file). */
+export const POSTER_MAX_CHARS = 1_400_000
+
+/**
+ * The event create/edit body. The studio form and the server validate with this same
+ * schema, so a rule only lives in one place. Prices are paisa on the wire.
+ */
+export const EventFormBody = z
+  .object({
+    title: z.string().trim().min(3, 'Give the event a title (at least 3 characters).').max(80, 'Keep the title under 80 characters.'),
+    subtitle: z.string().trim().min(3, 'Add a short subtitle.').max(100, 'Keep the subtitle under 100 characters.'),
+    description: z.string().trim().min(20, 'Describe the event in at least 20 characters.').max(2000, 'Keep the description under 2000 characters.'),
+    category: Category,
+    startsAt: dateString('Pick when the event starts.'),
+    endsAt: dateString('Pick when the event ends.'),
+    saleStart: dateString('Pick when ticket sales open.'),
+    saleEnd: dateString('Pick when ticket sales close.'),
+    maxPerOrder: z.number().int().min(1, 'At least 1 ticket per order.').max(6, 'At most 6 tickets per order.'),
+    posterHue: z.number().int().min(0).max(359),
+    posterUrl: z
+      .string()
+      .startsWith('data:image/', 'The poster must be an image.')
+      .max(POSTER_MAX_CHARS, 'The poster must be under 1 MB.')
+      .nullable(),
+    venue: z.discriminatedUnion('mode', [
+      z.object({ mode: z.literal('existing'), venueId: z.number({ message: 'Pick a venue.' }).int().positive('Pick a venue.') }),
+      z.object({
+        mode: z.literal('custom'),
+        kind: VenueKind,
+        name: z.string().trim().min(3, 'Name the venue (at least 3 characters).').max(80),
+        city: z.string().trim().min(2, 'Which city is the venue in?').max(40),
+        params: z.record(z.string(), z.unknown()),
+      }),
+    ]),
+    tiers: z
+      .array(
+        z.object({
+          tierKey: TierKey,
+          name: z.string().trim().min(2, 'Name this tier.').max(40),
+          price: z.number({ message: 'Enter a price.' }).int('Use whole rupees.').positive('Price must be above zero.').max(100_000_000, 'That price is too high.'),
+        }),
+      )
+      .min(1, 'Add at least one ticket tier.'),
+  })
+  .superRefine((v, ctx) => {
+    const t = (s: string) => new Date(s).getTime()
+    if (t(v.startsAt) <= Date.now())
+      ctx.addIssue({ code: 'custom', path: ['startsAt'], message: 'The event must start in the future.' })
+    if (t(v.endsAt) <= t(v.startsAt))
+      ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'The event must end after it starts.' })
+    if (t(v.saleEnd) <= t(v.saleStart))
+      ctx.addIssue({ code: 'custom', path: ['saleEnd'], message: 'Sales must close after they open.' })
+    if (t(v.saleEnd) > t(v.startsAt))
+      ctx.addIssue({ code: 'custom', path: ['saleEnd'], message: 'Sales must close before the event starts.' })
+    const keys = v.tiers.map((x) => x.tierKey)
+    if (new Set(keys).size !== keys.length)
+      ctx.addIssue({ code: 'custom', path: ['tiers'], message: 'Each tier can only be listed once.' })
+  })
+export type EventFormBody = z.infer<typeof EventFormBody>
+
+export const StudioEvent = Event.extend({
+  description: z.string(),
+  endsAt: z.string(),
+  saleStart: z.string(),
+  saleEnd: z.string(),
+  maxPerOrder: z.number(),
+  rejectReason: z.string().nullable(),
+  createdAt: z.string(),
+  organizerId: z.number(),
+  organizerName: z.string(),
+  ticketsSold: z.number(),
+  revenue: z.number(),
+  checkedIn: z.number(),
+  /** Venue and tiers are fixed once the event is published. */
+  venueLocked: z.boolean(),
+})
+export type StudioEvent = z.infer<typeof StudioEvent>
+export const StudioEventList = z.object({ items: z.array(StudioEvent) })
+
+export const StudioVenue = z.object({
+  id: z.number(),
+  name: z.string(),
+  kind: VenueKind,
+  city: z.string(),
+  capacity: z.number(),
+  tierKeys: z.array(TierKey),
+})
+export type StudioVenue = z.infer<typeof StudioVenue>
+export const StudioVenueList = z.object({ items: z.array(StudioVenue) })
+
+const StatBox = z.object({ value: z.number(), changePct: z.number().nullable() })
+export const StudioStats = z.object({
+  days: z.number(),
+  stats: z.object({
+    ticketsSold: StatBox,
+    revenue: StatBox,
+    occupancyPct: StatBox,
+    checkIns: StatBox,
+  }),
+  daily: z.array(z.object({ day: z.string(), tickets: z.number(), revenue: z.number() })),
+  upcoming: z.array(StudioEvent),
+})
+export type StudioStats = z.infer<typeof StudioStats>
+
+// The four course reports, shaped like the Oracle window-function query output.
+export const RunningTotalRow = z.object({
+  eventId: z.number(),
+  eventTitle: z.string(),
+  day: z.string(),
+  revenue: z.number(),
+  runningRevenue: z.number(),
+})
+export const MovingAvgRow = z.object({ day: z.string(), tickets: z.number(), movingAvg7: z.number() })
+export const TierRankRow = z.object({
+  eventId: z.number(),
+  eventTitle: z.string(),
+  tierKey: TierKey,
+  tierName: z.string(),
+  revenue: z.number(),
+  tickets: z.number(),
+  rnk: z.number(),
+})
+export const TrendRow = z.object({
+  eventId: z.number(),
+  eventTitle: z.string(),
+  day: z.string(),
+  tickets: z.number(),
+  prevTickets: z.number(),
+  delta: z.number(),
+  direction: z.enum(['UP', 'DOWN', 'FLAT']),
+})
+export const Report = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('running-total'), sql: z.string(), rows: z.array(RunningTotalRow) }),
+  z.object({ type: z.literal('moving-avg'), sql: z.string(), rows: z.array(MovingAvgRow) }),
+  z.object({ type: z.literal('tier-rank'), sql: z.string(), rows: z.array(TierRankRow) }),
+  z.object({ type: z.literal('trend'), sql: z.string(), rows: z.array(TrendRow) }),
+])
+export type Report = z.infer<typeof Report>
+export type ReportType = Report['type']
+
+export const AttendeeRow = z.object({
+  ref: z.string(),
+  name: z.string(),
+  email: z.string(),
+  tierKey: TierKey,
+  tierName: z.string(),
+  qty: z.number(),
+  total: z.number(),
+  status: z.enum(['CONFIRMED', 'CANCELLED']),
+  checkedIn: z.number(),
+  createdAt: z.string(),
+  synthetic: z.boolean(),
+})
+export type AttendeeRow = z.infer<typeof AttendeeRow>
+export const AttendeeList = z.object({
+  items: z.array(AttendeeRow),
+  total: z.number(),
+  page: z.number(),
+  pageSize: z.number(),
+  summary: z.object({ bookings: z.number(), tickets: z.number(), revenue: z.number(), checkedIn: z.number() }),
+})
+export type AttendeeList = z.infer<typeof AttendeeList>
+
+// ── Gate ─────────────────────────────────────────────────────────────────────────────
+
+export const ScanResult = z.enum(['ACCEPTED', 'DUPLICATE', 'REJECTED'])
+export type ScanResult = z.infer<typeof ScanResult>
+
+export const ScanResponse = z.object({
+  result: ScanResult,
+  reason: z.string(),
+  ticket: Ticket.nullable(),
+  scannedAt: z.string(),
+  /** For a DUPLICATE: when the ticket was first let in. */
+  firstScannedAt: z.string().nullable(),
+})
+export type ScanResponse = z.infer<typeof ScanResponse>
+
+export const GateEvent = z.object({
+  id: z.number(),
+  title: z.string(),
+  subtitle: z.string(),
+  category: Category,
+  startsAt: z.string(),
+  venueName: z.string(),
+  city: z.string(),
+  posterHue: z.number(),
+  tickets: z.number(),
+  checkedIn: z.number(),
+})
+export type GateEvent = z.infer<typeof GateEvent>
+export const GateEventList = z.object({ items: z.array(GateEvent) })
+
+export const ScanRow = z.object({
+  id: z.number(),
+  ticketCode: z.string(),
+  result: ScanResult,
+  reason: z.string(),
+  holderName: z.string().nullable(),
+  seat: z.string().nullable(),
+  tierKey: TierKey.nullable(),
+  staffName: z.string(),
+  scannedAt: z.string(),
+})
+export type ScanRow = z.infer<typeof ScanRow>
+export const ScanList = z.object({ items: z.array(ScanRow) })
+
+// ── Admin ────────────────────────────────────────────────────────────────────────────
+
+export const AdminUser = User.extend({
+  status: z.enum(['ACTIVE', 'DISABLED']),
+  bookings: z.number(),
+  events: z.number(),
+})
+export type AdminUser = z.infer<typeof AdminUser>
+export const AdminUserList = z.object({ items: z.array(AdminUser) })
+
+export const AdminUserPatch = z.object({
+  role: Role.optional(),
+  status: z.enum(['ACTIVE', 'DISABLED']).optional(),
+})
+export type AdminUserPatch = z.infer<typeof AdminUserPatch>
+
+export const AdminStats = z.object({
+  usersByRole: z.record(Role, z.number()),
+  disabledUsers: z.number(),
+  events: z.object({ draft: z.number(), pending: z.number(), published: z.number(), completed: z.number() }),
+  ticketsSold30d: z.number(),
+  revenue30d: z.number(),
+  bookingsToday: z.number(),
+  checkInsToday: z.number(),
+  daily: z.array(z.object({ day: z.string(), tickets: z.number(), revenue: z.number() })),
+})
+export type AdminStats = z.infer<typeof AdminStats>
+
+export const RejectBody = z.object({
+  reason: z.string().trim().min(5, 'Tell the organizer why (at least 5 characters).').max(300),
+})

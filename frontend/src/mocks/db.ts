@@ -12,6 +12,8 @@ interface Persisted {
   nextUserId: number
   /** userId → saved event ids (Oracle: FAVOURITES(user_id, event_id)). */
   favourites?: [number, number[]][]
+  /** Admin changes to seed accounts (role, status). Registered users are saved whole above. */
+  userOverrides?: [number, Pick<DbUser, 'role' | 'status'>][]
 }
 
 function load(): Persisted {
@@ -26,8 +28,13 @@ function load(): Persisted {
 
 const saved = load()
 
+function seedUsersWithOverrides(): DbUser[] {
+  const overrides = new Map(saved.userOverrides ?? [])
+  return structuredClone(seedUsers).map((u) => ({ ...u, ...overrides.get(u.id) }))
+}
+
 export const db = {
-  users: [...structuredClone(seedUsers), ...saved.extraUsers] as DbUser[],
+  users: [...seedUsersWithOverrides(), ...saved.extraUsers] as DbUser[],
   venues: structuredClone(seedVenues),
   events: buildSeedEvents(),
   /** token → userId. Real backend: JWT or an httpOnly session cookie. */
@@ -40,7 +47,14 @@ export const db = {
 
 export function persist() {
   const seedIds = new Set(seedUsers.map((u) => u.id))
+  const userOverrides: Persisted['userOverrides'] = seedUsers.flatMap((s) => {
+    const u = db.users.find((x) => x.id === s.id)!
+    return u.role !== s.role || u.status !== s.status
+      ? [[u.id, { role: u.role, status: u.status }] as [number, Pick<DbUser, 'role' | 'status'>]]
+      : []
+  })
   const data: Persisted = {
+    userOverrides,
     sessions: [...db.sessions],
     extraUsers: db.users.filter((u) => !seedIds.has(u.id)),
     nextUserId: db.nextUserId,

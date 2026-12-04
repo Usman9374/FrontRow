@@ -11,7 +11,7 @@ import { delay, http, HttpResponse } from 'msw'
 import { z } from 'zod'
 import { MAX_PER_ORDER } from '@/features/booking/rules'
 import { db } from '../db'
-import { apiError, latency, userFromRequest } from '../http'
+import { apiError, iso, latency, signedIn, userFromRequest, type Guard } from '../http'
 import {
   audit,
   bookingRef,
@@ -25,7 +25,6 @@ import {
   type TicketRow,
 } from '../ledger'
 import { seatState, setSeat, syncEvent } from '../seats'
-import type { DbUser } from '../seed'
 
 export const HOLD_MS = 10 * 60_000
 /** Bookings can be cancelled until this long before the event starts. */
@@ -35,22 +34,12 @@ const TIMEOUT_DELAY_MS = 15_000
 
 // ── Who may call ────────────────────────────────────────────────────────────────────
 
-type Guard = { user: DbUser; error?: undefined } | { user?: undefined; error: Response }
-
 /** Customers buy tickets. Admins may too, so the Retry Lab can run its tests. */
 function buyer(request: Request): Guard {
   const user = userFromRequest(request)
   if (!user) return { error: apiError(401, 'UNAUTHENTICATED', 'Log in to book tickets.') }
   if (user.role !== 'CUSTOMER' && user.role !== 'ADMIN')
     return { error: apiError(403, 'FORBIDDEN', 'Only customer accounts can book tickets.') }
-  return { user }
-}
-
-function signedIn(request: Request, roles: DbUser['role'][]): Guard {
-  const user = userFromRequest(request)
-  if (!user) return { error: apiError(401, 'UNAUTHENTICATED', 'Log in first.') }
-  if (!roles.includes(user.role))
-    return { error: apiError(403, 'FORBIDDEN', 'Your role cannot do this.') }
   return { user }
 }
 
@@ -71,7 +60,6 @@ export function eventSummary(eventId: number) {
   }
 }
 
-const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
 const subtotalOf = (items: HoldItem[]) => items.reduce((n, i) => n + i.unitPrice * i.qty, 0)
 
 function holdView(h: HoldRow) {
@@ -286,15 +274,20 @@ export const bookingHandlers = [
     const event = db.events.find((e) => e.id === body.eventId)
     if (!event || event.status !== 'PUBLISHED')
       return apiError(404, 'NOT_FOUND', 'That event is not on sale.')
-    if (new Date(event.startsAt).getTime() < Date.now())
+    // trg_bookings_bi: only inside the sale window.
+    const now = Date.now()
+    if (now < new Date(event.saleStart).getTime())
+      return apiError(422, 'SALE_NOT_OPEN', 'Tickets for this event are not on sale yet.')
+    if (now > new Date(event.saleEnd).getTime() || new Date(event.startsAt).getTime() < now)
       return apiError(422, 'SALE_CLOSED', 'Sales for this event have closed.')
     const qty = body.seatIds.length + body.standing.reduce((n, s) => n + s.qty, 0)
     if (qty === 0) return apiError(422, 'VALIDATION', 'Pick at least one seat.')
-    if (qty > MAX_PER_ORDER)
+    const maxPerOrder = Math.min(MAX_PER_ORDER, event.maxPerOrder)
+    if (qty > maxPerOrder)
       return apiError(
         422,
         'MAX_PER_ORDER',
-        `You can book up to ${MAX_PER_ORDER} tickets per order.`,
+        `You can book up to ${maxPerOrder} tickets per order for this event.`,
       )
     if (new Set(body.seatIds).size !== body.seatIds.length)
       return apiError(422, 'VALIDATION', 'The same seat is listed twice.')
@@ -373,7 +366,6 @@ export const bookingHandlers = [
       } else st.standingSold.set(it.zoneId, (st.standingSold.get(it.zoneId) ?? 0) + it.qty)
     }
     syncEvent(st)
-    const now = Date.now()
     const hold: HoldRow = {
       id: 'H-' + crypto.randomUUID().slice(0, 8).toUpperCase(),
       requestId: body.requestId,
@@ -677,20 +669,6 @@ export const bookingHandlers = [
     return HttpResponse.json(ticketView(t))
   }),
 
-  http.get('/api/admin/audit', async ({ request }) => {
-    await latency()
-    const g = signedIn(request, ['ADMIN'])
-    if (g.error) return g.error
-    const p = new URL(request.url).searchParams
-    const crid = p.get('clientRequestId')
-    const limit = Math.min(200, Number(p.get('limit') ?? 50))
-    const rows = ledger.audit
-      .filter((a) => !crid || a.clientRequestId === crid)
-      .slice(-limit)
-      .reverse()
-      .map((a) => ({ ...a, createdAt: iso(a.createdAt)! }))
-    return HttpResponse.json({ items: rows })
-  }),
 ]
 
 // Dev hook: make every active hold run out soon, to demo the amber ring and expiry.
