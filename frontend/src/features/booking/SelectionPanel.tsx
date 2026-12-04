@@ -3,6 +3,7 @@
 
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { bookingApi } from '@/api/booking'
 import { ApiError } from '@/api/client'
@@ -193,7 +194,8 @@ export function MobileSelectionBar({
   const reduced = useReducedMotion()
   const { count, total } = useBasket(priceOf)
   const { holding, toCheckout } = useToCheckout()
-  return (
+  // Portaled: inside the page transition's transform, "fixed" would follow the page.
+  return createPortal(
     <AnimatePresence>
       {count > 0 && (
         <motion.div
@@ -218,7 +220,8 @@ export function MobileSelectionBar({
           </div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   )
 }
 

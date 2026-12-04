@@ -2,6 +2,7 @@
 // prices, a small venue preview and the "Pick seats" call to action.
 
 import { motion } from 'motion/react'
+import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError } from '@/api/client'
@@ -320,25 +321,29 @@ export function EventPage() {
         {e && <Reviews eventId={e.id} ended={ended} />}
       </Container>
 
-      {/* Mobile: the CTA stays in reach. */}
-      {e && !ended && (
-        <div className="glass fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-3 border-t border-line/70 px-4 py-3 md:hidden">
-          <div className="mr-auto">
-            <p className="text-xs text-ink-dim">from</p>
-            <p className="mono font-semibold">{formatPrice(e.priceFrom)}</p>
-          </div>
-          <HeartButton eventId={e.id} />
-          {soldOut ? (
-            <Badge tone="err" dot className="h-10 px-3 text-sm">
-              Sold out
-            </Badge>
-          ) : (
-            <Button onClick={() => navigate(seatsHref)}>
-              Pick seats <Icon name="arrow" size={16} />
-            </Button>
-          )}
-        </div>
-      )}
+      {/* Mobile: the CTA stays in reach. Portaled: the page transition's transform would
+          otherwise pin this "fixed" bar to the page instead of the screen. */}
+      {e &&
+        !ended &&
+        createPortal(
+          <div className="glass fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-3 border-t border-line/70 px-4 py-3 md:hidden">
+            <div className="mr-auto">
+              <p className="text-xs text-ink-dim">from</p>
+              <p className="mono font-semibold">{formatPrice(e.priceFrom)}</p>
+            </div>
+            <HeartButton eventId={e.id} />
+            {soldOut ? (
+              <Badge tone="err" dot className="h-10 px-3 text-sm">
+                Sold out
+              </Badge>
+            ) : (
+              <Button onClick={() => navigate(seatsHref)}>
+                Pick seats <Icon name="arrow" size={16} />
+              </Button>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }

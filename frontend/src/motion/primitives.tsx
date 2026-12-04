@@ -96,7 +96,9 @@ export function PageTransition({
       ref={ref}
       className={className}
       initial={{ opacity: 0, y: reduced ? 0 : 10, filter: reduced ? 'none' : 'blur(4px)' }}
-      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+      // Clear the filter once the page is in: any filter, even blur(0px), makes this div the
+      // containing block for position: fixed children (confetti, the scan sweep, mobile bars).
+      animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }}
       exit={{ opacity: 0, y: reduced ? 0 : -6 }}
       transition={{ duration: reduced ? dur.base : dur.slow, ease: ease.out }}
     >
