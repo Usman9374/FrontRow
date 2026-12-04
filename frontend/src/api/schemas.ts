@@ -93,3 +93,64 @@ export const RegisterBody = z.object({
     .regex(/[0-9]/, 'Include at least one number.'),
 })
 export type RegisterBody = z.infer<typeof RegisterBody>
+
+// Venue layout (ROADMAP §3). Fetched once per event and cached.
+const Point = z.object({ x: z.number(), y: z.number() })
+
+export const VenueLayout = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(['stadium', 'arena', 'theatre', 'ground', 'hall']),
+  bounds: z.object({ w: z.number(), h: z.number() }),
+  assets: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.enum(['pitch', 'field', 'stage', 'screen', 'gate', 'label']),
+      path: z.string(),
+      label: z.string().optional(),
+      labelAt: Point.optional(),
+    }),
+  ),
+  zones: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      tier: TierKey,
+      path: z.string(),
+      standing: z.boolean(),
+      capacity: z.number().int().positive(),
+      level: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+      labelAt: Point.optional(),
+      focus: Point.optional(),
+      rows: z.array(
+        z.object({
+          label: z.string(),
+          seats: z.array(
+            z.object({
+              id: z.string(),
+              label: z.string(),
+              x: z.number(),
+              y: z.number(),
+              col: z.number().int(),
+              accessible: z.boolean().optional(),
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+})
+
+export const SeatStatus = z.enum(['available', 'held', 'sold', 'blocked'])
+
+/**
+ * Live seat status. `full: true` = a complete snapshot (seats not listed are available);
+ * `full: false` = only what changed since `?since=version`, including seats freed again.
+ */
+export const SeatStatusResponse = z.object({
+  version: z.number().int(),
+  full: z.boolean(),
+  seats: z.record(z.string(), SeatStatus),
+  zones: z.record(z.string(), z.object({ left: z.number().int(), capacity: z.number().int() })),
+})
+export type SeatStatusResponse = z.infer<typeof SeatStatusResponse>

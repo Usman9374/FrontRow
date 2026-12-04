@@ -87,8 +87,8 @@ Base URL `/api`. JSON only. Auth via an httpOnly cookie or a Bearer token (backe
 | GET | `/auth/me` | any | — | |
 | GET | `/events` | public | view `v_event_listing` | query: `q, category, city, from, to, minPrice, maxPrice, sort, page` |
 | GET | `/events/:id` | public | | includes tiers + price range |
-| GET | `/events/:id/layout` | public | | `VenueLayout` (see ROADMAP §3), cache it |
-| GET | `/events/:id/seat-status` | public | | `{ [seatId]: status }`, plus zone counts |
+| GET | `/events/:id/layout` | public | hierarchical query VENUES → ZONES → SEATS | `VenueLayout` (see ROADMAP §3 and `api/schemas.ts`), cache it per venue |
+| GET | `/events/:id/seat-status` | public | `EVENT_SEATS` | `{ version, full, seats: { [seatId]: status }, zones: { [zoneId]: { left, capacity } } }`. No `since`: full snapshot listing only non-available seats. `?since=v`: only seats changed after version `v` (`full: false`, freed seats come back as `available`); if `v` is too old, send a full snapshot. The client polls every 3s. |
 | POST | `/holds` | customer | `sp_hold_seats` | body `{ eventId, seatIds[], standing:[{zoneId, qty}], requestId }` → `{ holdId, holdUntil, serverNow }` |
 | DELETE | `/holds/:id` | customer | | release early |
 | POST | `/promo/validate` | customer | `fn_apply_promo` | `{ code, eventId, subtotal }` → `{ discount }` |
