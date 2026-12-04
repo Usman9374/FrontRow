@@ -181,7 +181,7 @@ export function EventPage() {
           title={e.title}
           body={`${e.subtitle}. ${e.venueName}, ${e.city}.`}
           actions={
-            <Button size="lg" disabled title="The seat map arrives in phase 2">
+            <Button size="lg" onClick={() => navigate(`/events/${e.id}/seats`)}>
               Pick seats <Icon name="arrow" size={18} />
             </Button>
           }

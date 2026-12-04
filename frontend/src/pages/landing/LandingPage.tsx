@@ -111,7 +111,7 @@ export function LandingPage() {
             </Reveal>
             <Reveal delay={0.24} className="mt-10 grid max-w-md grid-cols-3 gap-6">
               {[
-                { n: 27000, label: 'seats in one stadium' },
+                { n: 26196, label: 'seats in one stadium' },
                 { n: 5, label: 'venue types' },
                 { n: 0, label: 'double bookings', suffix: '' },
               ].map((s) => (

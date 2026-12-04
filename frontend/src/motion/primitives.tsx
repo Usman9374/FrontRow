@@ -115,32 +115,41 @@ export function PressableButton({ className, ...rest }: HTMLMotionProps<'button'
   )
 }
 
-/** Counts a number up from 0 when it scrolls into view. Uses tabular numbers. */
+/**
+ * Counts a number up from 0 when it scrolls into view. Uses tabular numbers.
+ * `running` counts from the previous value instead (cart totals).
+ */
 export function CountUp({
   value,
   duration = 1.2,
   format = (n) => Math.round(n).toLocaleString('en-PK'),
   className,
+  running = false,
 }: {
   value: number
   duration?: number
   format?: (n: number) => string
   className?: string
+  running?: boolean
 }) {
   const ref = useRef<HTMLSpanElement>(null)
   const inView = useInView(ref, { once: true })
   const reduced = useReducedMotion()
   const [shown, setShown] = useState(0)
+  const last = useRef(0)
 
   useEffect(() => {
     if (!inView || reduced) return
-    const controls = animate(0, value, {
+    const controls = animate(running ? last.current : 0, value, {
       duration,
       ease: ease.out,
-      onUpdate: setShown,
+      onUpdate: (n) => {
+        last.current = n
+        setShown(n)
+      },
     })
     return () => controls.stop()
-  }, [inView, value, duration, reduced])
+  }, [inView, value, duration, reduced, running])
 
   return (
     <span ref={ref} className={cn('tabular', className)}>

@@ -23,6 +23,11 @@ export const router = createBrowserRouter([
       { path: '/', element: <LandingPage /> },
       { path: '/events', element: <DiscoverPage /> },
       { path: '/events/:id', element: <EventPage /> },
+      // The seat map (konva) is loaded only when a map page opens.
+      {
+        path: '/events/:id/seats',
+        lazy: () => import('@/pages/seats/SeatsPage').then((m) => ({ Component: m.SeatsPage })),
+      },
       { path: '/login', element: <LoginPage /> },
       { path: '/register', element: <RegisterPage /> },
       {
@@ -58,6 +63,13 @@ export const router = createBrowserRouter([
         ),
       },
       { path: '/dev/ui', element: <UiKitPage /> },
+      {
+        path: '/dev/venues',
+        lazy: () =>
+          import('@/pages/dev/VenuePlaygroundPage').then((m) => ({
+            Component: m.VenuePlaygroundPage,
+          })),
+      },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
