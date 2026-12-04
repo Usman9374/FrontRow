@@ -1,7 +1,9 @@
 // /events/:id/seats — the first half of the business transaction: pick your exact seats
-// on the live map. (Holding them and checkout follow in phase 4.)
+// on the live map. Opens on the 3D overview (when the device can), flies into a stand,
+// then cross-fades to the 2D map zoomed on it. (Holding and checkout follow in phase 4.)
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useEvent } from '@/api/events'
 import { useEventLayout } from '@/api/venues'
@@ -20,7 +22,26 @@ import { Legend } from '@/features/venue/map/Legend'
 import { VenueMap } from '@/features/venue/map/VenueMap'
 import type { Seat, SeatStatus, Zone } from '@/features/venue/types'
 import { useSeatStatus } from '@/features/venue/useSeatStatus'
+import { useCan3D } from '@/features/venue/three/canUse3D'
 import { formatDate, formatTime } from '@/lib/format'
+import { cn } from '@/lib/cn'
+import { dur, ease } from '@/motion/tokens'
+
+const Venue3D = lazy(() => import('@/features/venue/three/Venue3D'))
+const SeatView3D = lazy(() =>
+  import('@/features/venue/three/Venue3D').then((m) => ({ default: m.SeatView3D })),
+)
+
+function MapLoading({ label = 'Loading the venue…' }: { label?: string }) {
+  return (
+    <div className="grid h-full place-items-center rounded-[var(--radius-card)] border border-line bg-surface">
+      <div className="flex flex-col items-center gap-3 text-ink-dim">
+        <span className="size-8 animate-spin rounded-full border-2 border-current border-r-transparent" />
+        <span className="text-sm">{label}</span>
+      </div>
+    </div>
+  )
+}
 
 export function SeatsPage() {
   const id = Number(useParams().id)
@@ -31,6 +52,10 @@ export function SeatsPage() {
   const sel = useSelection()
   const [highlight, setHighlight] = useState<TierKey | null>(null)
   const [standingZone, setStandingZone] = useState<Zone | null>(null)
+  const can3D = useCan3D()
+  const [view, setView] = useState<'3d' | '2d'>(can3D ? '3d' : '2d')
+  const [enterZone, setEnterZone] = useState<string | null>(null)
+  const show3D = can3D && view === '3d'
 
   const setEvent = useSelection((s) => s.setEvent)
   useEffect(() => setEvent(id), [id, setEvent])
@@ -88,6 +113,17 @@ export function SeatsPage() {
     sel.addSeats(picked)
   }
 
+  const lastSeat = sel.seats.at(-1)
+  const seatSpot = useMemo(() => {
+    const lay = layout.data
+    if (!lay || !lastSeat) return null
+    const zone = lay.zones.find((z) => z.id === lastSeat.zoneId)
+    const seat = zone?.rows
+      .find((r) => r.label === lastSeat.row)
+      ?.seats.find((x) => x.id === lastSeat.id)
+    return zone && seat ? { zone, seat } : null
+  }, [layout.data, lastSeat])
+
   if (event.isError || layout.isError)
     return (
       <div className="mx-auto max-w-3xl px-4 pt-12">
@@ -129,49 +165,124 @@ export function SeatsPage() {
             </>
           )}
         </div>
-        {pickBlocked && (
-          <div className="flex items-center gap-3 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-sm">
-            <Icon name="lock" size={16} className="text-warn" />
-            <span>{pickBlocked}</span>
-            {!user && (
-              <Button
-                size="sm"
-                onClick={() => navigate(`/login?next=${encodeURIComponent(`/events/${id}/seats`)}`)}
-              >
-                Log in
-              </Button>
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {can3D && (
+            <div
+              className="flex rounded-full border border-line bg-surface p-1 text-sm"
+              role="group"
+              aria-label="Map view"
+            >
+              {(['3d', '2d'] as const).map((v) => (
+                <button
+                  key={v}
+                  onClick={() => setView(v)}
+                  aria-pressed={view === v}
+                  className={cn(
+                    'mono rounded-full px-3 py-1 uppercase transition-colors',
+                    view === v ? 'bg-ink text-bg' : 'text-ink-dim hover:text-ink',
+                  )}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+          )}
+          {pickBlocked && (
+            <div className="flex items-center gap-3 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-sm">
+              <Icon name="lock" size={16} className="text-warn" />
+              <span>{pickBlocked}</span>
+              {!user && (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    navigate(`/login?next=${encodeURIComponent(`/events/${id}/seats`)}`)
+                  }
+                >
+                  Log in
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       </header>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="h-[62dvh] min-h-[420px] lg:h-[calc(100dvh-180px)]">
-          {lay && live.ready && e ? (
-            <VenueMap
-              layout={lay}
-              status={live.status}
-              zoneCounts={live.zones}
-              priceOf={priceOf}
-              tierName={tierName}
-              selected={selected}
-              flashes={live.flashes}
-              highlightTier={highlight}
-              groupSize={sel.groupSize}
-              room={room}
-              onPick={onPick}
-              onUnpick={(s) => sel.removeSeat(s.id)}
-              onStanding={setStandingZone}
-              pickBlocked={pickBlocked}
-            />
-          ) : (
-            <div className="grid h-full place-items-center rounded-[var(--radius-card)] border border-line bg-surface">
-              <div className="flex flex-col items-center gap-3 text-ink-dim">
-                <span className="size-8 animate-spin rounded-full border-2 border-current border-r-transparent" />
-                <span className="text-sm">Loading the venue…</span>
-              </div>
-            </div>
-          )}
+        <div className="relative h-[62dvh] min-h-[420px] lg:h-[calc(100dvh-180px)]">
+          <AnimatePresence mode="wait" initial={false}>
+            {show3D ? (
+              <motion.div
+                key="3d"
+                className="absolute inset-0 overflow-hidden rounded-[var(--radius-card)] border border-line"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, scale: 1.04 }}
+                transition={{ duration: dur.slow, ease: ease.out }}
+              >
+                {lay && e ? (
+                  <Suspense fallback={<MapLoading label="Building the 3D venue…" />}>
+                    <Venue3D
+                      className="h-full w-full"
+                      layout={lay}
+                      zoneCounts={live.zones}
+                      priceOf={priceOf}
+                      tierName={tierName}
+                      onEnterZone={(z) => {
+                        setEnterZone(z.id)
+                        setView('2d')
+                        if (z.standing) setStandingZone(z)
+                      }}
+                    />
+                  </Suspense>
+                ) : (
+                  <MapLoading />
+                )}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4">
+                  <p className="glass rounded-full px-3 py-1.5 text-xs text-ink-dim">
+                    Drag to orbit · click a stand to fly in
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="pointer-events-auto"
+                    onClick={() => setView('2d')}
+                  >
+                    Skip to map <Icon name="arrow" size={14} />
+                  </Button>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="2d"
+                className="absolute inset-0"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: dur.slow, ease: ease.out }}
+              >
+                {lay && live.ready && e ? (
+                  <VenueMap
+                    layout={lay}
+                    status={live.status}
+                    zoneCounts={live.zones}
+                    priceOf={priceOf}
+                    tierName={tierName}
+                    selected={selected}
+                    flashes={live.flashes}
+                    highlightTier={highlight}
+                    groupSize={sel.groupSize}
+                    room={room}
+                    onPick={onPick}
+                    onUnpick={(s) => sel.removeSeat(s.id)}
+                    onStanding={setStandingZone}
+                    pickBlocked={pickBlocked}
+                    initialZone={enterZone}
+                  />
+                ) : (
+                  <MapLoading />
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         <aside className="space-y-4">
@@ -191,6 +302,22 @@ export function SeatsPage() {
             )}
           </div>
           <SelectionPanel priceOf={priceOf} />
+          {can3D && lay && seatSpot && (
+            <div className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface">
+              <div className="flex items-center justify-between px-4 pt-3 pb-2">
+                <p className="text-sm font-semibold">View from your seat</p>
+                <span className="mono text-xs text-ink-dim">{seatSpot.seat.label}</span>
+              </div>
+              <Suspense fallback={<div className="aspect-video animate-pulse bg-surface-2" />}>
+                <SeatView3D
+                  className="aspect-video w-full"
+                  layout={lay}
+                  seat={seatSpot.seat}
+                  zone={seatSpot.zone}
+                />
+              </Suspense>
+            </div>
+          )}
           {live.error && (
             <p className="text-xs text-warn">Live updates paused: {live.error.message} Retrying…</p>
           )}

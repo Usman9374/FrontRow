@@ -37,6 +37,8 @@ export interface VenueMapProps {
   onStanding: (zone: Zone) => void
   /** When set, picking is refused with this message (e.g. signed out). */
   pickBlocked?: string | null
+  /** Zoom to this zone once the map has a size (e.g. after the 3D fly-in). */
+  initialZone?: string | null
   className?: string
 }
 
@@ -61,6 +63,7 @@ export function VenueMap(props: VenueMapProps) {
     onUnpick,
     onStanding,
     pickBlocked,
+    initialZone,
     className,
   } = props
   const pal = useMapPalette()
@@ -157,6 +160,20 @@ export function VenueMap(props: VenueMapProps) {
     x1: (size.w - cam.x) / s,
     y1: (size.h - cam.y) / s,
   }
+
+  // Arrive zoomed on the stand the 3D view flew into.
+  const arrived = useRef<string | null>(null)
+  useEffect(() => {
+    if (!initialZone || !size.w || arrived.current === initialZone) return
+    const zi = layout.zones.findIndex((z) => z.id === initialZone)
+    if (zi < 0 || layout.zones[zi].standing) return
+    // Wait a frame so the camera has settled on the fitted view first.
+    const t = window.setTimeout(() => {
+      arrived.current = initialZone
+      zoomToBox(zoneRects[zi], seatScale * 1.6)
+    }, 80)
+    return () => clearTimeout(t)
+  }, [initialZone, size.w, layout, zoneRects, zoomToBox, seatScale])
 
   // ── Hover, preview and the rules ──────────────────────────────────────────
   const [hover, setHover] = useState<Hover>(null)
