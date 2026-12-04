@@ -1,0 +1,55 @@
+// In-memory store that stands in for Oracle during development.
+// Events reset on every reload (repeatable demos). Sessions and newly registered
+// users are kept in localStorage so a refresh doesn't sign you out.
+
+import { buildSeedEvents, seedUsers, seedVenues, type DbUser } from './seed'
+
+const KEY = 'frontrow.mockdb'
+
+interface Persisted {
+  sessions: [string, number][]
+  extraUsers: DbUser[]
+  nextUserId: number
+}
+
+function load(): Persisted {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw) return JSON.parse(raw) as Persisted
+  } catch {
+    /* corrupt or unavailable storage: start clean */
+  }
+  return { sessions: [], extraUsers: [], nextUserId: 100 }
+}
+
+const saved = load()
+
+export const db = {
+  users: [...structuredClone(seedUsers), ...saved.extraUsers] as DbUser[],
+  venues: structuredClone(seedVenues),
+  events: buildSeedEvents(),
+  /** token → userId. Real backend: JWT or an httpOnly session cookie. */
+  sessions: new Map<string, number>(saved.sessions),
+  nextUserId: saved.nextUserId,
+}
+
+export function persist() {
+  const seedIds = new Set(seedUsers.map((u) => u.id))
+  const data: Persisted = {
+    sessions: [...db.sessions],
+    extraUsers: db.users.filter((u) => !seedIds.has(u.id)),
+    nextUserId: db.nextUserId,
+  }
+  localStorage.setItem(KEY, JSON.stringify(data))
+}
+
+export const publicUser = (u: DbUser) => ({
+  id: u.id,
+  fullName: u.fullName,
+  email: u.email,
+  role: u.role,
+})
+
+export function newToken() {
+  return 'mock.' + crypto.randomUUID()
+}

@@ -1,0 +1,197 @@
+// Seed data for the in-memory mock. Demo accounts only: these are not real people.
+// All demo accounts share DEMO_PASSWORD so they can be typed in a viva.
+
+import type { Category, Event, Role, Tier } from '@/api/schemas'
+
+import { DEMO_PASSWORD } from './demo'
+export { DEMO_PASSWORD }
+
+export interface DbUser {
+  id: number
+  fullName: string
+  email: string
+  password: string // mock only: the real backend stores a bcrypt/argon2 hash
+  role: Role
+  status: 'ACTIVE' | 'DISABLED'
+}
+
+export const seedUsers: DbUser[] = [
+  {
+    id: 1,
+    fullName: 'Ayesha Khan',
+    email: 'customer@frontrow.test',
+    password: DEMO_PASSWORD,
+    role: 'CUSTOMER',
+    status: 'ACTIVE',
+  },
+  {
+    id: 2,
+    fullName: 'Bilal Ahmed',
+    email: 'organizer@frontrow.test',
+    password: DEMO_PASSWORD,
+    role: 'ORGANIZER',
+    status: 'ACTIVE',
+  },
+  {
+    id: 3,
+    fullName: 'Sana Malik',
+    email: 'staff@frontrow.test',
+    password: DEMO_PASSWORD,
+    role: 'STAFF',
+    status: 'ACTIVE',
+  },
+  {
+    id: 4,
+    fullName: 'Hamza Raza',
+    email: 'admin@frontrow.test',
+    password: DEMO_PASSWORD,
+    role: 'ADMIN',
+    status: 'ACTIVE',
+  },
+  {
+    id: 5,
+    fullName: 'Disabled Demo',
+    email: 'disabled@frontrow.test',
+    password: DEMO_PASSWORD,
+    role: 'CUSTOMER',
+    status: 'DISABLED',
+  },
+]
+
+export interface DbVenue {
+  id: number
+  name: string
+  kind: Event['venueKind']
+  city: string
+  capacity: number
+}
+
+/** Layouts arrive in phase 2 (venue generators); these are the stubs events point at. */
+export const seedVenues: DbVenue[] = [
+  { id: 1, name: 'Gaddafi Stadium', kind: 'stadium', city: 'Lahore', capacity: 27000 },
+  { id: 2, name: 'Expo Arena', kind: 'arena', city: 'Karachi', capacity: 9000 },
+  { id: 3, name: 'Alhamra Hall I', kind: 'theatre', city: 'Lahore', capacity: 1100 },
+  { id: 4, name: 'Lake View Grounds', kind: 'ground', city: 'Islamabad', capacity: 15000 },
+  {
+    id: 5,
+    name: 'Main Auditorium, University Campus',
+    kind: 'hall',
+    city: 'Rawalpindi',
+    capacity: 650,
+  },
+]
+
+const rs = (rupees: number) => rupees * 100
+
+const tierSets: Record<DbVenue['kind'], Tier[]> = {
+  stadium: [
+    { tierKey: 'vip', name: 'Pavilion Box', price: rs(15000) },
+    { tierKey: 'premium', name: 'Premium Stand', price: rs(6000) },
+    { tierKey: 'enclosure', name: 'Named Enclosure', price: rs(3500) },
+    { tierKey: 'standard', name: 'Standard Stand', price: rs(1500) },
+    { tierKey: 'general', name: 'Upper Tier', price: rs(700) },
+  ],
+  arena: [
+    { tierKey: 'vip', name: 'Front Row', price: rs(25000) },
+    { tierKey: 'ga', name: 'Floor Pit', price: rs(9000) },
+    { tierKey: 'premium', name: 'Lower Bowl', price: rs(7000) },
+    { tierKey: 'general', name: 'Upper Bowl', price: rs(3500) },
+  ],
+  theatre: [
+    { tierKey: 'vip', name: 'Orchestra', price: rs(6000) },
+    { tierKey: 'premium', name: 'Mezzanine', price: rs(4000) },
+    { tierKey: 'standard', name: 'Balcony', price: rs(2000) },
+  ],
+  ground: [
+    { tierKey: 'vip', name: 'VIP Lawn', price: rs(12000) },
+    { tierKey: 'ga', name: 'General Admission', price: rs(3000) },
+  ],
+  hall: [
+    { tierKey: 'premium', name: 'Front Rows', price: rs(1500) },
+    { tierKey: 'standard', name: 'Standard', price: rs(800) },
+    { tierKey: 'ga', name: 'Standing (back)', price: rs(300) },
+  ],
+}
+
+type EventSeed = [
+  title: string,
+  subtitle: string,
+  category: Category,
+  venueId: number,
+  daysAhead: number,
+  hour: number,
+  soldPct: number,
+]
+
+const eventSeeds: EventSeed[] = [
+  ['Lahore Qalandars vs Karachi Kings', 'PSL Eliminator under lights', 'cricket', 1, 6, 19, 0.82],
+  ['Pakistan vs England, 2nd ODI', 'Day-night international', 'cricket', 1, 17, 14, 0.64],
+  ['Islamabad United vs Peshawar Zalmi', 'PSL league match', 'cricket', 1, 28, 19, 0.41],
+  ['National T20 Cup Final', 'Domestic championship decider', 'cricket', 1, 45, 18, 0.22],
+  [
+    'Lahore Derby: Wapda vs Sui Southern',
+    'Pakistan Premier League football',
+    'football',
+    1,
+    38,
+    20,
+    0.15,
+  ],
+  ['Atif Aslam Live', 'The Homecoming Tour', 'concert', 2, 9, 20, 0.91],
+  ['Coke Studio Live', 'Season showcase with the house band', 'concert', 2, 23, 20, 0.58],
+  ['Hasan Raheem & Friends', 'An evening of new Pakistani pop', 'concert', 2, 33, 21, 0.37],
+  ['Strings: The Farewell Show', 'Thirty years in one night', 'concert', 2, 52, 20, 0.12],
+  ['Mughal-e-Azam: The Musical', 'Broadway-style revival', 'theatre', 3, 4, 19, 0.88],
+  ['Rafi Peer Puppet Theatre', 'A family matinee', 'theatre', 3, 12, 15, 0.47],
+  ['Tamasha: A New Urdu Play', 'Premiere season', 'theatre', 3, 26, 20, 0.29],
+  ['Lahore Music Meet', 'Two stages, one weekend', 'festival', 4, 14, 16, 0.52],
+  [
+    'Margalla Food & Music Festival',
+    'Street food, live sets, fireworks',
+    'festival',
+    4,
+    20,
+    15,
+    0.35,
+  ],
+  ['Sufi Night at the Lake', 'Qawwali under the stars', 'festival', 4, 40, 20, 0.18],
+  ['Stand-up Saturday', 'Six comics, one mic', 'comedy', 5, 3, 21, 0.73],
+  ['The Funny Side of Exams', 'Campus comedy special', 'comedy', 5, 19, 19, 0.44],
+  ['Databases at Scale', 'Guest lecture: Oracle RAC in production', 'talk', 5, 8, 11, 0.6],
+  ['Founders Fireside', 'Building a startup in Pakistan', 'talk', 5, 30, 17, 0.25],
+  ['AI for Everyone', 'A beginner-friendly evening talk', 'talk', 5, 48, 18, 0.1],
+]
+
+function startsAt(daysAhead: number, hour: number) {
+  const d = new Date()
+  d.setDate(d.getDate() + daysAhead)
+  d.setHours(hour, 0, 0, 0)
+  return d.toISOString()
+}
+
+export function buildSeedEvents(): (Event & { organizerId: number })[] {
+  return eventSeeds.map(([title, subtitle, category, venueId, days, hour, soldPct], i) => {
+    const venue = seedVenues.find((v) => v.id === venueId)!
+    const tiers = tierSets[venue.kind]
+    const prices = tiers.map((t) => t.price)
+    return {
+      id: 101 + i,
+      organizerId: 2,
+      title,
+      subtitle,
+      category,
+      city: venue.city,
+      venueId,
+      venueName: venue.name,
+      venueKind: venue.kind,
+      startsAt: startsAt(days, hour),
+      status: 'PUBLISHED',
+      posterHue: (i * 47 + 12) % 360,
+      tiers,
+      priceFrom: Math.min(...prices),
+      priceTo: Math.max(...prices),
+      capacity: venue.capacity,
+      seatsLeft: Math.round(venue.capacity * (1 - soldPct)),
+    }
+  })
+}
