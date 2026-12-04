@@ -423,9 +423,9 @@ Build:
 - Final look pass on the signature moments in §2.
 
 Done when:
-- [ ] A fresh clone runs with `npm i && npm run dev` from the README alone.
-- [ ] Every T01–T13 case has a screen to screenshot (frontend side).
-- [ ] The teammate can point the app at a real backend by changing `.env`.
+- [x] A fresh clone runs with `npm i && npm run dev` from the README alone.
+- [x] Every T01–T13 case has a screen to screenshot (frontend side).
+- [x] The teammate can point the app at a real backend by changing `.env`.
 
 Size: one session.
 

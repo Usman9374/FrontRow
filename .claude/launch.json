@@ -4,19 +4,42 @@
     {
       "name": "frontend",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "frontend", "--", "--port", "5173", "--strictPort"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "frontend",
+        "--",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
       "port": 5173
     },
     {
       "name": "stub-api",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "stub", "--prefix", "frontend"],
+      "runtimeArgs": [
+        "run",
+        "stub",
+        "--prefix",
+        "frontend"
+      ],
       "port": 4000
     },
     {
       "name": "frontend-real",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev:real", "--prefix", "frontend", "--", "--port", "5174", "--strictPort"],
+      "runtimeArgs": [
+        "run",
+        "dev:real",
+        "--prefix",
+        "frontend",
+        "--",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
       "port": 5174
     }
   ]
