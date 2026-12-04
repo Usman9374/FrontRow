@@ -5,13 +5,9 @@ import { UiKitPage } from '@/pages/dev/UiKitPage'
 import { DiscoverPage } from '@/pages/discover/DiscoverPage'
 import { NotFoundPage } from '@/pages/errors/ForbiddenPage'
 import { LandingPage } from '@/pages/landing/LandingPage'
-import {
-  AdminPage,
-  EventPage,
-  GatePage,
-  StudioPage,
-  TicketsPage,
-} from '@/pages/placeholders/RolePages'
+import { EventPage } from '@/pages/event/EventPage'
+import { FavouritesPage } from '@/pages/favourites/FavouritesPage'
+import { AdminPage, GatePage, StudioPage, TicketsPage } from '@/pages/placeholders/RolePages'
 import { RequireRole } from './guards'
 import { RootLayout } from './RootLayout'
 
@@ -35,6 +31,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireRole roles={['CUSTOMER']}>
             <TicketsPage />
+          </RequireRole>
+        ),
+      },
+      {
+        path: '/me/favourites',
+        element: (
+          <RequireRole roles={['CUSTOMER']}>
+            <FavouritesPage />
           </RequireRole>
         ),
       },

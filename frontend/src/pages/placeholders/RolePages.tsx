@@ -1,16 +1,13 @@
 // Role homes for phase 1: real layouts with honest "coming in phase N" content,
 // so guards and navigation can be demoed now. Each is replaced in its own phase.
 
-import { useParams, useNavigate } from 'react-router'
-import { useEvent } from '@/api/events'
-import { Badge, Skeleton } from '@/components/Badge'
+import { useNavigate } from 'react-router'
+import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { Icon, type IconName } from '@/components/Icon'
 import { Container, PageHeader } from '@/components/PageHeader'
-import { EmptyState, ErrorState } from '@/components/States'
-import { TierChip } from '@/components/TierChip'
+import { EmptyState } from '@/components/States'
 import { ROLE_LABEL, useSession } from '@/features/auth/session'
-import { formatDate, formatPrice, formatTime } from '@/lib/format'
 import { CountUp, Stagger, StaggerItem } from '@/motion/primitives'
 
 function Stat({
@@ -138,66 +135,5 @@ export function TicketsPage() {
         action={<Button onClick={() => navigate('/events')}>Find an event</Button>}
       />
     </Container>
-  )
-}
-
-export function EventPage() {
-  const { id } = useParams()
-  const navigate = useNavigate()
-  const event = useEvent(Number(id))
-
-  if (event.isError)
-    return (
-      <Container className="pt-10">
-        <ErrorState
-          title="Event not found"
-          body={(event.error as Error).message}
-          action={<Button onClick={() => navigate('/events')}>Back to events</Button>}
-        />
-      </Container>
-    )
-  if (event.isPending)
-    return (
-      <Container className="space-y-4 pt-10">
-        <Skeleton className="h-64 w-full" />
-        <Skeleton className="h-10 w-2/3" />
-        <Skeleton className="h-5 w-1/3" />
-      </Container>
-    )
-
-  const e = event.data
-  return (
-    <>
-      <div
-        className="h-56 sm:h-72"
-        style={{
-          background: `radial-gradient(80% 120% at 20% 0%, hsl(${e.posterHue} 90% 60% / .85), transparent 60%),
-                       linear-gradient(160deg, hsl(${e.posterHue} 45% 18%), var(--bg))`,
-        }}
-      />
-      <Container className="-mt-24">
-        <PageHeader
-          eyebrow={`${formatDate(e.startsAt)} · ${formatTime(e.startsAt)}`}
-          title={e.title}
-          body={`${e.subtitle}. ${e.venueName}, ${e.city}.`}
-          actions={
-            <Button size="lg" onClick={() => navigate(`/events/${e.id}/seats`)}>
-              Pick seats <Icon name="arrow" size={18} />
-            </Button>
-          }
-        />
-        <h2 className="mb-4 text-2xl font-semibold">Tickets</h2>
-        <Stagger className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {e.tiers.map((t, i) => (
-            <StaggerItem key={t.tierKey} index={i}>
-              <div className="flex items-center justify-between rounded-2xl border border-line bg-surface p-4">
-                <TierChip tier={t.tierKey} label={t.name} />
-                <span className="mono font-semibold">{formatPrice(t.price)}</span>
-              </div>
-            </StaggerItem>
-          ))}
-        </Stagger>
-      </Container>
-    </>
   )
 }
