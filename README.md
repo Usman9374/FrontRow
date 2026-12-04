@@ -40,7 +40,11 @@ All use the password `frontrow123`. The login page has one-click chips for each.
 | Gate staff | `staff@frontrow.test` | `/gate` |
 | Admin | `admin@frontrow.test` | `/admin` |
 
-Typing `servererror` as the password simulates a 500 (shown as a toast). `disabled@frontrow.test` is a disabled account. `/dev/ui` shows every core component.
+Typing `servererror` as the password simulates a 500 (shown as a toast). `disabled@frontrow.test` is a disabled account. `/dev/ui` shows every core component, and `/dev/venues` lets you tweak each venue generator live.
+
+In mock mode the seat map changes on its own every few seconds (other customers holding and buying). To take a specific seat from the browser console: `window.__frontrow.takeSeat(eventId, seatId)`.
 
 ## Status
-Phase 1 (foundation and design system) is done: tokens and both themes, motion primitives with a Motion off switch, core components, app shell, MSW mock API, login/register and role guards. Next: phase 2, the venue engine.
+Phase 1 (foundation and design system) is done: tokens and both themes, motion primitives with a Motion off switch, core components, app shell, MSW mock API, login/register and role guards.
+
+Phase 2 (venue engine, 2D) is done: one `VenueLayout` model with generators for stadium (26k seats), arena, theatre, open ground and hall; a konva seat map at `/events/:id/seats` with zoom-to-stand, minimap, chair-level detail, pick-N-together, the no-orphan rule, a 6-ticket cap, standing-zone quantities and live seat updates. Next: phase 3, the 3D view and discovery.

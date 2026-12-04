@@ -327,10 +327,10 @@ Build:
 *Halfway point if splitting:* generators + static rendering + zoom first, then selection rules, live updates and the playground.
 
 Done when:
-- [ ] All 5 venue kinds render correctly and look intentional, not like a grid.
-- [ ] A 25k+ seat stadium pans and zooms smoothly.
-- [ ] Orphan and adjacency rules work, with clear tooltips.
-- [ ] A live update on a selected seat removes it and tells the user.
+- [x] All 5 venue kinds render correctly and look intentional, not like a grid.
+- [x] A 25k+ seat stadium pans and zooms smoothly.
+- [x] Orphan and adjacency rules work, with clear tooltips.
+- [x] A live update on a selected seat removes it and tells the user.
 
 Size: one big session, or two.
 
