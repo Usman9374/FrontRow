@@ -1,3 +1,4 @@
+import { useSession } from '@/features/auth/session'
 import { AnimatePresence, motion } from 'motion/react'
 import { lazy, Suspense, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -122,10 +123,15 @@ function HeroStadium() {
   )
 }
 
+const USE_MOCKS = import.meta.env.VITE_USE_MOCKS !== 'false'
+
 export function LandingPage() {
   useSmoothScroll()
   const navigate = useNavigate()
   const featured = useEvents({ sort: 'popular', pageSize: 6 })
+  const signedIn = useSession((s) => !!s.user)
+  const eventCount = featured.data?.total
+  const biggest = Math.max(26196, ...(featured.data?.items.map((e) => e.capacity) ?? []))
 
   return (
     <>
@@ -134,8 +140,8 @@ export function LandingPage() {
           <div>
             <Reveal>
               <p className="mono mb-5 inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink-dim">
-                <span className="size-1.5 animate-pulse rounded-full bg-ok" /> Live seat maps for{' '}
-                {20} events
+                <span className="size-1.5 animate-pulse rounded-full bg-ok" /> Live seat maps
+                {eventCount ? ` for ${eventCount} events` : ''}
               </p>
             </Reveal>
             <Reveal delay={0.05}>
@@ -153,15 +159,17 @@ export function LandingPage() {
               <Button size="lg" onClick={() => navigate('/events')}>
                 Find an event <Icon name="arrow" size={18} />
               </Button>
-              <Button size="lg" variant="outline" onClick={() => navigate('/login')}>
-                Try a demo account
-              </Button>
+              {!signedIn && (
+                <Button size="lg" variant="outline" onClick={() => navigate('/login')}>
+                  {USE_MOCKS ? 'Try a demo account' : 'Sign in'}
+                </Button>
+              )}
             </Reveal>
             <Reveal delay={0.24} className="mt-10 grid max-w-md grid-cols-3 gap-6">
               {[
-                { n: 26196, label: 'seats in one stadium' },
+                { n: biggest, label: 'seats in one stadium' },
                 { n: 5, label: 'venue types' },
-                { n: 0, label: 'double bookings', suffix: '' },
+                { n: 0, label: 'double bookings' },
               ].map((s) => (
                 <div key={s.label}>
                   <p className="mono text-2xl font-semibold">

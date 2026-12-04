@@ -22,6 +22,7 @@ import {
   SelectionPanel,
 } from '@/features/booking/SelectionPanel'
 import { selectionCount, useSelection } from '@/features/booking/selection'
+import { SeatGhosts, useSeatGhosts } from '@/features/booking/SeatGhost'
 import { StandingDialog } from '@/features/booking/StandingDialog'
 import { Legend } from '@/features/venue/map/Legend'
 import { VenueMap } from '@/features/venue/map/VenueMap'
@@ -113,6 +114,8 @@ export function SeatsPage() {
       ? 'Only customer accounts can buy tickets.'
       : null
 
+  const ghosts = useSeatGhosts()
+
   const onPick = (seats: Seat[]) => {
     const lay = layout.data!
     const picked = seats.map((s) => {
@@ -128,6 +131,7 @@ export function SeatsPage() {
       }
     })
     sel.addSeats(picked)
+    ghosts.launch(picked.slice(0, room).map((p) => TIERS[p.tier].color))
   }
 
   const lastSeat = sel.seats.at(-1)
@@ -361,6 +365,7 @@ export function SeatsPage() {
       </div>
 
       <MobileSelectionBar priceOf={priceOf} blocked={pickBlocked} />
+      <SeatGhosts ghosts={ghosts.ghosts} done={ghosts.done} />
 
       <StandingDialog
         key={standingZone?.id ?? 'none'}

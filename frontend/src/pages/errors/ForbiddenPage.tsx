@@ -74,7 +74,15 @@ export function ForbiddenPage({ required }: { required: Role[] }) {
       actions={
         <>
           <Button onClick={() => navigate(user ? ROLE_HOME[user.role] : '/')}>Go to my home</Button>
-          <Button variant="outline" onClick={() => navigate(-1)}>
+          <Button
+            variant="outline"
+            onClick={() =>
+              // Opened directly (no page to go back to): go home instead.
+              window.history.state?.idx > 0
+                ? navigate(-1)
+                : navigate(user ? ROLE_HOME[user.role] : '/')
+            }
+          >
             Go back
           </Button>
         </>

@@ -100,6 +100,7 @@ export function SelectionPanel({
 
   return (
     <section
+      data-cart-target
       aria-label="Your selection"
       className={cn('rounded-[var(--radius-card)] border border-line bg-surface p-4', className)}
     >
@@ -202,7 +203,7 @@ export function MobileSelectionBar({
           exit={reduced ? { opacity: 0 } : { y: '100%' }}
           transition={reduced ? { duration: dur.base } : springPop}
         >
-          <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
+          <div data-cart-target className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
               <p className="text-xs text-ink-dim">
                 {count} ticket{count === 1 ? '' : 's'} selected

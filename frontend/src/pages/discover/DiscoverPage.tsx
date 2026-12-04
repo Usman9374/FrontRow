@@ -1,6 +1,7 @@
 // /events — search and filter everything that's on. Every filter lives in the URL, so a
 // refresh or a shared link shows exactly the same list.
 
+import { isMac } from '@/components/paletteStore'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
@@ -147,7 +148,7 @@ export function DiscoverPage() {
             leading={<Icon name="search" size={18} />}
             trailing={
               <kbd className="mono hidden rounded-md border border-line px-1.5 py-0.5 text-[11px] text-ink-dim sm:inline">
-                ⌘K
+                {isMac() ? '⌘K' : 'Ctrl K'}
               </kbd>
             }
           />
@@ -406,7 +407,16 @@ function Filters({ f, set }: { f: F; set: SetF }) {
   const [max, setMax] = useState(f.maxPrice)
   useEffect(() => setMin(f.minPrice), [f.minPrice])
   useEffect(() => setMax(f.maxPrice), [f.maxPrice])
-  const commitPrice = () => set({ minPrice: min, maxPrice: max })
+  // Swap a reversed range instead of silently showing nothing.
+  const commitPrice = () => {
+    const lo = Number(min)
+    const hi = Number(max)
+    if (min && max && lo > hi) {
+      setMin(max)
+      setMax(min)
+      set({ minPrice: max, maxPrice: min })
+    } else set({ minPrice: min, maxPrice: max })
+  }
 
   return (
     <div className="space-y-8">

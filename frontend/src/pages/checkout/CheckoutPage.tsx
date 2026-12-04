@@ -649,7 +649,12 @@ function Summary({
                   ? 'Hurry: your hold is about to end'
                   : 'Seats held for you'}
             </p>
-            <p className="truncate font-display text-lg leading-tight font-semibold">{e.title}</p>
+            <p
+              className="truncate font-display text-lg leading-tight font-semibold"
+              title={e.title}
+            >
+              {e.title}
+            </p>
             <p className="mono mt-0.5 text-[11px] text-ink-dim">
               {formatDate(e.startsAt)} · {formatTime(e.startsAt)}
             </p>

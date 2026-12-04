@@ -104,94 +104,100 @@ export const router = createBrowserRouter([
   {
     element: <RootLayout />,
     errorElement: <RouteError />,
+    // A crash inside a page renders here, inside the layout, so the nav stays usable.
     children: [
-      { path: '/', element: <LandingPage /> },
-      { path: '/events', element: <DiscoverPage /> },
-      { path: '/events/:id', element: <EventPage /> },
-      // The seat map (konva) is loaded only when a map page opens.
       {
-        path: '/events/:id/seats',
-        lazy: () => import('@/pages/seats/SeatsPage').then((m) => ({ Component: m.SeatsPage })),
-      },
-      { path: '/login', element: <LoginPage /> },
-      { path: '/register', element: <RegisterPage /> },
-      // Checkout and the wallet (QR codes) load on demand.
-      {
-        path: '/checkout/:holdId',
-        lazy: () =>
-          import('@/pages/checkout/CheckoutPage').then((m) => ({
-            Component: () => (
+        errorElement: <RouteError />,
+        children: [
+          { path: '/', element: <LandingPage /> },
+          { path: '/events', element: <DiscoverPage /> },
+          { path: '/events/:id', element: <EventPage /> },
+          // The seat map (konva) is loaded only when a map page opens.
+          {
+            path: '/events/:id/seats',
+            lazy: () => import('@/pages/seats/SeatsPage').then((m) => ({ Component: m.SeatsPage })),
+          },
+          { path: '/login', element: <LoginPage /> },
+          { path: '/register', element: <RegisterPage /> },
+          // Checkout and the wallet (QR codes) load on demand.
+          {
+            path: '/checkout/:holdId',
+            lazy: () =>
+              import('@/pages/checkout/CheckoutPage').then((m) => ({
+                Component: () => (
+                  <RequireRole roles={['CUSTOMER']}>
+                    <m.CheckoutPage />
+                  </RequireRole>
+                ),
+              })),
+          },
+          {
+            path: '/me/tickets',
+            lazy: () =>
+              import('@/pages/tickets/WalletPage').then((m) => ({
+                Component: () => (
+                  <RequireRole roles={['CUSTOMER']}>
+                    <m.WalletPage />
+                  </RequireRole>
+                ),
+              })),
+          },
+          {
+            path: '/me/tickets/:code',
+            lazy: () =>
+              import('@/pages/tickets/WalletPage').then((m) => ({
+                Component: () => (
+                  <RequireRole roles={['CUSTOMER']}>
+                    <m.TicketDetailPage />
+                  </RequireRole>
+                ),
+              })),
+          },
+          {
+            path: '/me/bookings',
+            lazy: () =>
+              import('@/pages/bookings/BookingsPage').then((m) => ({
+                Component: () => (
+                  <RequireRole roles={['CUSTOMER']}>
+                    <m.BookingsPage />
+                  </RequireRole>
+                ),
+              })),
+          },
+          {
+            path: '/me/favourites',
+            element: (
               <RequireRole roles={['CUSTOMER']}>
-                <m.CheckoutPage />
+                <FavouritesPage />
               </RequireRole>
             ),
-          })),
+          },
+          // Studio pages (and recharts) load on demand.
+          ...studioRoutes,
+          ...gateRoutes,
+          ...adminRoutes,
+          { path: '/dev/ui', element: <UiKitPage /> },
+          {
+            path: '/dev/venues',
+            lazy: () =>
+              import('@/pages/dev/VenuePlaygroundPage').then((m) => ({
+                Component: m.VenuePlaygroundPage,
+              })),
+          },
+          {
+            path: '/dev/retry-lab',
+            lazy: () =>
+              import('@/pages/dev/RetryLabPage').then((m) => ({
+                Component: () => (
+                  <RequireRole roles={['ADMIN']}>
+                    <m.RetryLabPage />
+                  </RequireRole>
+                ),
+              })),
+          },
+          { path: '*', element: <NotFoundPage /> },
+        ],
       },
-      {
-        path: '/me/tickets',
-        lazy: () =>
-          import('@/pages/tickets/WalletPage').then((m) => ({
-            Component: () => (
-              <RequireRole roles={['CUSTOMER']}>
-                <m.WalletPage />
-              </RequireRole>
-            ),
-          })),
-      },
-      {
-        path: '/me/tickets/:code',
-        lazy: () =>
-          import('@/pages/tickets/WalletPage').then((m) => ({
-            Component: () => (
-              <RequireRole roles={['CUSTOMER']}>
-                <m.TicketDetailPage />
-              </RequireRole>
-            ),
-          })),
-      },
-      {
-        path: '/me/bookings',
-        lazy: () =>
-          import('@/pages/bookings/BookingsPage').then((m) => ({
-            Component: () => (
-              <RequireRole roles={['CUSTOMER']}>
-                <m.BookingsPage />
-              </RequireRole>
-            ),
-          })),
-      },
-      {
-        path: '/me/favourites',
-        element: (
-          <RequireRole roles={['CUSTOMER']}>
-            <FavouritesPage />
-          </RequireRole>
-        ),
-      },
-      // Studio pages (and recharts) load on demand.
-      ...studioRoutes,
-      ...gateRoutes,
-      ...adminRoutes,
-      { path: '/dev/ui', element: <UiKitPage /> },
-      {
-        path: '/dev/venues',
-        lazy: () =>
-          import('@/pages/dev/VenuePlaygroundPage').then((m) => ({
-            Component: m.VenuePlaygroundPage,
-          })),
-      },
-      {
-        path: '/dev/retry-lab',
-        lazy: () =>
-          import('@/pages/dev/RetryLabPage').then((m) => ({
-            Component: () => (
-              <RequireRole roles={['ADMIN']}>
-                <m.RetryLabPage />
-              </RequireRole>
-            ),
-          })),
-      },
-      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ])

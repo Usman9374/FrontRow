@@ -36,8 +36,7 @@ function useNextPath() {
   const [params] = useSearchParams()
   return (role: Role) => {
     const next = params.get('next')
-    const safe =
-      next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
+    const safe = next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
     return safe ? next : ROLE_HOME[role]
   }
 }

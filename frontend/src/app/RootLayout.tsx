@@ -1,6 +1,7 @@
 import * as Popover from '@radix-ui/react-popover'
 import { AnimatePresence, motion } from 'motion/react'
 import { Link, NavLink, ScrollRestoration, useLocation, useNavigate, useOutlet } from 'react-router'
+import type { Role } from '@/api/schemas'
 import { Button } from '@/components/Button'
 import { CommandPalette } from '@/components/CommandPalette'
 import { isMac, useCommandPalette } from '@/components/paletteStore'
@@ -171,6 +172,17 @@ function UserMenu() {
             </p>
           </div>
           <div className="my-1 h-px bg-line" />
+          {accountLinks(user.role).map((l) => (
+            <Popover.Close asChild key={l.to}>
+              <Link
+                to={l.to}
+                className="flex w-full items-center rounded-xl px-3 py-2 text-sm text-ink-dim transition-colors hover:bg-surface-2 hover:text-ink"
+              >
+                {l.label}
+              </Link>
+            </Popover.Close>
+          ))}
+          <div className="my-1 h-px bg-line" />
           <Popover.Close asChild>
             <button
               onClick={async () => {
@@ -281,7 +293,50 @@ function BottomBar() {
   )
 }
 
+const USE_MOCKS = import.meta.env.VITE_USE_MOCKS !== 'false'
+
+/** Account links for the user menu and footer: what this role can actually open. */
+function accountLinks(role: Role | null): { to: string; label: string }[] {
+  switch (role) {
+    case null:
+      return [
+        { to: '/login', label: 'Sign in' },
+        { to: '/register', label: 'Create an account' },
+      ]
+    case 'CUSTOMER':
+      return [
+        { to: '/me/tickets', label: 'My tickets' },
+        { to: '/me/bookings', label: 'Booking history' },
+        { to: '/me/favourites', label: 'Saved events' },
+      ]
+    case 'ORGANIZER':
+      return [
+        { to: '/studio', label: 'Studio dashboard' },
+        { to: '/studio/events', label: 'My events' },
+        { to: '/studio/reports', label: 'Reports' },
+      ]
+    case 'STAFF':
+      return [{ to: '/gate', label: 'Gate scanner' }]
+    case 'ADMIN':
+      return [
+        { to: '/admin', label: 'Admin overview' },
+        { to: '/admin/events', label: 'Event approvals' },
+        { to: '/admin/audit', label: 'Audit log' },
+      ]
+  }
+}
+
 function Footer() {
+  const role = useSession((s) => s.user?.role ?? null)
+  const behind = [
+    ...(USE_MOCKS || role === 'ADMIN'
+      ? [
+          { to: '/dev/venues', label: 'Venue playground' },
+          { to: '/dev/ui', label: 'UI kit' },
+        ]
+      : []),
+    ...(role === 'ADMIN' ? [{ to: '/dev/retry-lab', label: 'Retry Lab' }] : []),
+  ]
   const cols = [
     {
       title: 'Explore',
@@ -292,21 +347,8 @@ function Footer() {
         { to: '/events?category=theatre', label: 'Theatre' },
       ],
     },
-    {
-      title: 'Your account',
-      links: [
-        { to: '/me/tickets', label: 'My tickets' },
-        { to: '/me/favourites', label: 'Saved events' },
-        { to: '/login', label: 'Sign in' },
-      ],
-    },
-    {
-      title: 'Behind the scenes',
-      links: [
-        { to: '/dev/venues', label: 'Venue playground' },
-        { to: '/dev/ui', label: 'UI kit' },
-      ],
-    },
+    { title: 'Your account', links: accountLinks(role) },
+    ...(behind.length ? [{ title: 'Behind the scenes', links: behind }] : []),
   ]
   return (
     <footer className="mt-24 border-t border-line/70">
