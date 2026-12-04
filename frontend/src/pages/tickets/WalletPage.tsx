@@ -161,7 +161,7 @@ export function TicketDetailPage() {
 
   if (ticket.isError)
     return (
-      <Container className="max-w-3xl pt-12">
+      <Container size="3xl" className="pt-12">
         <ErrorState
           title="Ticket not found"
           body={(ticket.error as Error).message}
@@ -173,7 +173,7 @@ export function TicketDetailPage() {
   const past = t && (t.status === 'USED' || started(t))
 
   return (
-    <Container className="max-w-5xl pt-6 pb-28">
+    <Container size="5xl" className="pt-6 pb-28">
       <Link
         to="/me/tickets"
         className="mb-6 inline-flex items-center gap-1 text-xs text-ink-dim hover:text-ink"
