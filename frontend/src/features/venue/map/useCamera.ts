@@ -127,10 +127,25 @@ export function useCamera(bounds: Size, size: Size, maxScale: number) {
 
   const fitAll = useCallback(() => animateTo(fitCam(bounds, size)), [animateTo, bounds, size])
 
-  // A new layout or a resized container starts from the fitted view.
+  // A new layout starts from the fitted view. A resize (a phone's address bar sliding away,
+  // a rotation) keeps the spot you were looking at, unless you were looking at all of it.
+  const prev = useRef<{ bounds: Size; size: Size } | null>(null)
   useEffect(() => {
+    const was = prev.current
+    prev.current = { bounds, size }
     stop()
-    setCamRaw(fitCam(bounds, size))
+    const sameLayout = was && was.bounds.w === bounds.w && was.bounds.h === bounds.h
+    if (!sameLayout || !was.size.w || !was.size.h) {
+      setCamRaw(fitCam(bounds, size))
+      return
+    }
+    setCamRaw((c) => {
+      const wasFit = fitCam(bounds, was.size)
+      if (Math.abs(c.scale - wasFit.scale) / wasFit.scale < 0.02) return fitCam(bounds, size)
+      const cx = (was.size.w / 2 - c.x) / c.scale
+      const cy = (was.size.h / 2 - c.y) / c.scale
+      return { scale: c.scale, x: size.w / 2 - cx * c.scale, y: size.h / 2 - cy * c.scale }
+    })
   }, [bounds, size])
 
   useEffect(() => stop, [])

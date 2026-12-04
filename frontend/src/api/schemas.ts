@@ -170,6 +170,8 @@ export const EventSummary = z.object({
   venueName: z.string(),
   city: z.string(),
   posterHue: z.number(),
+  /** An uploaded poster, when the organizer added one. */
+  posterUrl: z.string().nullish(),
   status: Event.shape.status,
 })
 export type EventSummary = z.infer<typeof EventSummary>

@@ -73,7 +73,11 @@ export function BookingsPage() {
               <StaggerItem as="li" key={b.id} index={i}>
                 <article className="grid overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface sm:grid-cols-[140px_minmax(0,1fr)]">
                   <div className="h-24 sm:h-full">
-                    <Poster hue={b.event.posterHue} category={b.event.category} />
+                    <Poster
+                      hue={b.event.posterHue}
+                      image={b.event.posterUrl}
+                      category={b.event.category}
+                    />
                   </div>
                   <div className="p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -84,7 +88,9 @@ export function BookingsPage() {
                           </Badge>
                           <span className="mono text-xs text-ink-dim">{b.ref}</span>
                         </div>
-                        <h2 className="mt-2 truncate text-xl font-semibold">{b.event.title}</h2>
+                        <h2 className="mt-2 truncate text-xl font-semibold" title={b.event.title}>
+                          {b.event.title}
+                        </h2>
                         <p className="mono text-xs text-ink-dim">
                           {formatDate(b.event.startsAt)} · {formatTime(b.event.startsAt)} ·{' '}
                           {b.event.venueName}
@@ -129,7 +135,6 @@ export function BookingsPage() {
                             size="sm"
                             variant="outline"
                             disabled={!b.canCancel}
-                            title={b.cancelBlockedReason ?? undefined}
                             onClick={() => setConfirm(b)}
                           >
                             Cancel booking
@@ -137,6 +142,11 @@ export function BookingsPage() {
                         )}
                       </div>
                     </div>
+                    {b.status === 'CONFIRMED' && !b.canCancel && b.cancelBlockedReason && (
+                      <p className="mt-2 text-right text-xs text-ink-dim">
+                        {b.cancelBlockedReason}
+                      </p>
+                    )}
                   </div>
                 </article>
               </StaggerItem>

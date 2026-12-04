@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from './client'
 import { qs } from './qs'
 import {
@@ -38,7 +38,11 @@ export const useAdminStats = () =>
   useQuery({ queryKey: ['admin', 'stats'], queryFn: ({ signal }) => adminApi.stats(signal) })
 
 export const useAdminUsers = (q: { q?: string; role?: string }) =>
-  useQuery({ queryKey: ['admin', 'users', q], queryFn: ({ signal }) => adminApi.users(q, signal) })
+  useQuery({
+    queryKey: ['admin', 'users', q],
+    queryFn: ({ signal }) => adminApi.users(q, signal),
+    placeholderData: keepPreviousData,
+  })
 
 export function usePatchUser() {
   const qc = useQueryClient()
@@ -65,4 +69,8 @@ export function useReviewEvent() {
 }
 
 export const useAudit = (q: AuditQuery) =>
-  useQuery({ queryKey: ['admin', 'audit', q], queryFn: ({ signal }) => adminApi.audit(q, signal) })
+  useQuery({
+    queryKey: ['admin', 'audit', q],
+    queryFn: ({ signal }) => adminApi.audit(q, signal),
+    placeholderData: keepPreviousData,
+  })

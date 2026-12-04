@@ -145,9 +145,7 @@ export function StudioDashboard() {
               ) : (
                 <ul className="divide-y divide-line">
                   {d.upcoming.map((e) => {
-                    const pct = e.capacity
-                      ? Math.round(((e.capacity - e.seatsLeft) / e.capacity) * 100)
-                      : 0
+                    const pct = e.capacity ? Math.round((e.ticketsSold / e.capacity) * 100) : 0
                     return (
                       <li key={e.id} className="py-3">
                         <Link to={`/studio/events/${e.id}/bookings`} className="group block">

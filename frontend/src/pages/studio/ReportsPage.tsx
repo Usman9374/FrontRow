@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react'
 import { useReport, useStudioEvents } from '@/api/studio'
 import { Skeleton } from '@/components/Badge'
+import { Button } from '@/components/Button'
 import { Container, PageHeader } from '@/components/PageHeader'
 import { Select } from '@/components/Select'
 import { EmptyState, ErrorState } from '@/components/States'
@@ -31,7 +32,8 @@ function Body<T extends Report>({
   height?: number
 }) {
   if (q.isError) return <ErrorState title="Couldn’t load this report" body={q.error.message} />
-  if (!q.data) return <Skeleton className="w-full" style={{ height }} />
+  // No data yet, or the previous selection's data shown while the new one loads.
+  if (!q.data || q.isPlaceholderData) return <Skeleton className="w-full" style={{ height }} />
   if (q.data.rows.length === 0)
     return (
       <EmptyState
@@ -66,6 +68,7 @@ export function ReportsPage() {
   const picker = (
     <Select
       className="w-full sm:w-72"
+      aria-label="Event"
       value={eventId ? String(eventId) : undefined}
       onValueChange={(v) => setPicked(Number(v))}
       options={listed.map((e) => ({ value: String(e.id), label: e.title }))}
@@ -93,7 +96,13 @@ export function ReportsPage() {
       />
       <StudioNav />
 
-      {events.data && listed.length === 0 ? (
+      {events.isError ? (
+        <ErrorState
+          title="Couldn’t load your events"
+          body={events.error.message}
+          action={<Button onClick={() => void events.refetch()}>Try again</Button>}
+        />
+      ) : events.data && listed.length === 0 ? (
         <EmptyState
           icon="chart"
           title="No published events yet"
@@ -103,7 +112,7 @@ export function ReportsPage() {
         <div className="grid gap-6 xl:grid-cols-2">
           <ChartCard
             eyebrow="Report 1 · running total"
-            title="Cumulative revenue per event"
+            title="Cumulative revenue per event (whole sale window)"
             shows="How each event’s revenue built up day by day since sales opened. Steeper = selling faster."
             sql={running.data?.sql}
           >
@@ -127,7 +136,7 @@ export function ReportsPage() {
 
           <ChartCard
             eyebrow="Report 3 · partitioned ranking"
-            title="Top tiers by revenue"
+            title="Top tiers by revenue (all time)"
             shows="Tiers ranked by revenue within the chosen event (RANK partitioned by event). Ties share a rank."
             sql={rank.data?.sql}
             actions={picker}
@@ -175,7 +184,13 @@ export function ReportsPage() {
                           }
                         >
                           <Icon
-                            name={last.direction === 'DOWN' ? 'trend-down' : 'trend-up'}
+                            name={
+                              last.direction === 'DOWN'
+                                ? 'trend-down'
+                                : last.direction === 'UP'
+                                  ? 'trend-up'
+                                  : 'trend-flat'
+                            }
                             size={18}
                           />
                         </span>

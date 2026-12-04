@@ -56,6 +56,7 @@ export function eventSummary(eventId: number) {
     venueName: e.venueName,
     city: e.city,
     posterHue: e.posterHue,
+    posterUrl: e.posterUrl ?? null,
     status: e.status,
   }
 }

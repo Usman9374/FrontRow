@@ -6,8 +6,9 @@ export interface CsvColumn<T> {
 
 const cell = (v: string | number | null | undefined) => {
   const s = v === null || v === undefined ? '' : String(v)
-  // Quote when needed; a leading =+-@ is prefixed so spreadsheets don't run it as a formula.
-  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s
+  // Quote when needed; a leading = + - @ tab or CR is prefixed so spreadsheets don't run it
+  // as a formula (CSV injection).
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 

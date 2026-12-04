@@ -47,6 +47,19 @@ import { cn } from '@/lib/cn'
 
 type FormValues = EventFormBody
 
+/** The form edits prices in rupees (the API takes paisa), so it caps them in rupees too. */
+const MAX_PRICE_RS = 1_000_000
+const FormSchema = EventFormBody.superRefine((v, ctx) => {
+  v.tiers.forEach((t, i) => {
+    if (t.price > MAX_PRICE_RS)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tiers', i, 'price'],
+        message: `Keep it at Rs ${MAX_PRICE_RS.toLocaleString('en-PK')} or less.`,
+      })
+  })
+})
+
 const KINDS: VenueKind[] = ['stadium', 'arena', 'theatre', 'ground', 'hall']
 
 /** Suggested starting prices in rupees; organizers change them. */
@@ -160,7 +173,8 @@ export function EventFormPage() {
         <ErrorState title="Couldn’t open this event" body={existing.error.message} />
       </Container>
     )
-  if (id !== null && !existing.data)
+  // Wait for a fresh copy: a cached one may be from before the last save.
+  if (id !== null && (!existing.data || !existing.isFetchedAfterMount))
     return (
       <Container className="space-y-4 py-10">
         <Skeleton className="h-14 w-96" />
@@ -177,6 +191,7 @@ function EventForm({ event }: { event: StudioEvent | null }) {
   const save = useSaveEvent(event?.id ?? null)
   const venues = useStudioVenues()
   const [submitting, setSubmitting] = useState(false)
+  const [action, setAction] = useState<'stay' | 'submit'>('stay')
   const locked = event?.venueLocked ?? false
 
   const {
@@ -189,7 +204,7 @@ function EventForm({ event }: { event: StudioEvent | null }) {
     reset,
     formState: { errors, isDirty, isSubmitting },
   } = useForm<FormValues>({
-    resolver: zodResolver(EventFormBody),
+    resolver: zodResolver(FormSchema),
     defaultValues: event ? fromEvent(event) : blankForm(),
     mode: 'onTouched',
   })
@@ -203,12 +218,9 @@ function EventForm({ event }: { event: StudioEvent | null }) {
 
   // Pick the first venue once the list arrives, for a new event.
   useEffect(() => {
-    if (!event && venues.data && venue.mode === 'existing' && venue.venueId === 0)
-      setValue(
-        'venue',
-        { mode: 'existing', venueId: venues.data.items[0].id },
-        { shouldDirty: false },
-      )
+    const first = venues.data?.items[0]
+    if (!event && first && venue.mode === 'existing' && venue.venueId === 0)
+      setValue('venue', { mode: 'existing', venueId: first.id }, { shouldDirty: false })
   }, [event, venues.data, venue, setValue])
 
   // The layout to preview: generated here for a custom venue, fetched for an existing one.
@@ -278,8 +290,9 @@ function EventForm({ event }: { event: StudioEvent | null }) {
   const run = (then: 'stay' | 'submit') =>
     handleSubmit(async (values) => {
       setSubmitting(true)
+      let saved: StudioEvent | null = null
       try {
-        const saved = await save.mutateAsync(toBody(values))
+        saved = await save.mutateAsync(toBody(values))
         if (then === 'submit' && saved.status === 'DRAFT') {
           await studioApi.submit(saved.id)
           void qc.invalidateQueries({ queryKey: ['studio'] })
@@ -292,6 +305,17 @@ function EventForm({ event }: { event: StudioEvent | null }) {
         reset(values)
         navigate('/studio/events', { replace: !event })
       } catch (e) {
+        if (saved && !event) {
+          // The draft was created but sending it for approval failed. Carry on from the
+          // saved draft, so trying again updates it instead of creating a second one.
+          reset(values)
+          toast.err(
+            'Draft saved, but not sent for approval',
+            e instanceof ApiError ? e.message : 'Try “Save & submit” again.',
+          )
+          navigate(`/studio/events/${saved.id}/edit`, { replace: true })
+          return
+        }
         if (e instanceof ApiError && e.field) {
           const field =
             e.field.startsWith('venue') && venue.mode === 'existing' ? 'venue.venueId' : e.field
@@ -352,7 +376,10 @@ function EventForm({ event }: { event: StudioEvent | null }) {
       <form
         id="event-form"
         noValidate
-        onSubmit={run('stay')}
+        onSubmit={(e) => {
+          setAction('stay')
+          void run('stay')(e)
+        }}
         className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"
       >
         <div className="min-w-0 space-y-6">
@@ -585,7 +612,20 @@ function EventForm({ event }: { event: StudioEvent | null }) {
             body="One price per tier in this venue. The colours match the seat map."
           >
             {tiers.length === 0 ? (
-              <p className="text-sm text-ink-dim">Pick a venue to set prices.</p>
+              venues.isError || fetched.isError ? (
+                <div className="flex flex-wrap items-center gap-3 text-sm text-err">
+                  Couldn’t load the venue.
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void (venues.isError ? venues.refetch() : fetched.refetch())}
+                  >
+                    Try again
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-sm text-ink-dim">Pick a venue to set prices.</p>
+              )
             ) : (
               <div className="space-y-3">
                 {tiers.map((t, i) => (
@@ -640,7 +680,10 @@ function EventForm({ event }: { event: StudioEvent | null }) {
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   className="sr-only"
-                  onChange={(e) => onPoster(e.target.files?.[0])}
+                  onChange={(e) => {
+                    onPoster(e.target.files?.[0])
+                    e.target.value = '' // so picking the same file again still fires
+                  }}
                 />
               </label>
               {posterUrl ? (
@@ -670,7 +713,15 @@ function EventForm({ event }: { event: StudioEvent | null }) {
             }
           >
             <div className="aspect-square rounded-2xl bg-surface-2 p-3">
-              {layout ? <VenuePreview layout={layout} /> : <Skeleton className="h-full w-full" />}
+              {layout ? (
+                <VenuePreview layout={layout} />
+              ) : fetched.isError ? (
+                <p className="grid h-full place-items-center text-sm text-ink-dim">
+                  Preview unavailable
+                </p>
+              ) : (
+                <Skeleton className="h-full w-full" />
+              )}
             </div>
             {stats && (
               <p className="mt-3 text-xs text-ink-dim">
@@ -684,7 +735,7 @@ function EventForm({ event }: { event: StudioEvent | null }) {
 
       {/* Portaled: the page transition's transform would otherwise pin it to the page, not the screen. */}
       {createPortal(
-        <div className="fixed inset-x-0 bottom-16 z-30 border-t border-line bg-bg/85 backdrop-blur-xl md:bottom-0">
+        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t border-line bg-bg/85 backdrop-blur-xl md:bottom-0">
           <Container className="flex items-center justify-end gap-3 py-3">
             <p className="mr-auto hidden text-sm text-ink-dim sm:block">
               {isDirty ? 'Unsaved changes' : 'All changes saved'}
@@ -693,13 +744,21 @@ function EventForm({ event }: { event: StudioEvent | null }) {
               type="submit"
               form="event-form"
               variant={event?.status === 'DRAFT' || !event ? 'outline' : 'primary'}
-              loading={isSubmitting && !submitting}
+              loading={isSubmitting && action === 'stay'}
               disabled={isSubmitting}
             >
               {event && event.status !== 'DRAFT' ? 'Save changes' : 'Save draft'}
             </Button>
             {(!event || event.status === 'DRAFT') && (
-              <Button type="button" loading={isSubmitting} onClick={() => void run('submit')()}>
+              <Button
+                type="button"
+                loading={isSubmitting && action === 'submit'}
+                disabled={isSubmitting}
+                onClick={() => {
+                  setAction('submit')
+                  void run('submit')()
+                }}
+              >
                 <Icon name="send" size={16} /> Save & submit
               </Button>
             )}

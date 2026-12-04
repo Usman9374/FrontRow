@@ -4,6 +4,7 @@
 import { motion } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { ApiError } from '@/api/client'
 import { useEvent } from '@/api/events'
 import { useEventLayout } from '@/api/venues'
 import { Badge, Skeleton } from '@/components/Badge'
@@ -66,19 +67,29 @@ export function EventPage() {
     return out
   }, [layout.data, live.ready, live.zones])
 
-  if (event.isError)
+  if (event.isError) {
+    const missing = event.error instanceof ApiError && event.error.status === 404
     return (
       <Container className="pt-10">
         <ErrorState
-          title="Event not found"
+          title={missing ? 'Event not found' : 'Couldn’t load this event'}
           body={(event.error as Error).message}
-          action={<Button onClick={() => navigate('/events')}>Back to events</Button>}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {!missing && <Button onClick={() => void event.refetch()}>Try again</Button>}
+              <Button variant={missing ? 'primary' : 'outline'} onClick={() => navigate('/events')}>
+                Back to events
+              </Button>
+            </div>
+          }
         />
       </Container>
     )
+  }
 
   const e = event.data
   const seatsHref = `/events/${id}/seats`
+  const soldOut = !!e && !ended && e.seatsLeft === 0
 
   return (
     <div className="pb-28 md:pb-0">
@@ -131,9 +142,15 @@ export function EventPage() {
             ) : (
               <Reveal delay={0.15} className="flex items-center gap-3 max-md:hidden">
                 <HeartButton eventId={e.id} size="lg" />
-                <Button size="lg" onClick={() => navigate(seatsHref)}>
-                  Pick seats <Icon name="arrow" size={18} />
-                </Button>
+                {soldOut ? (
+                  <Badge tone="err" dot className="h-11 px-4 text-sm">
+                    Sold out
+                  </Badge>
+                ) : (
+                  <Button size="lg" onClick={() => navigate(seatsHref)}>
+                    Pick seats <Icon name="arrow" size={18} />
+                  </Button>
+                )}
               </Reveal>
             )}
           </div>
@@ -179,6 +196,13 @@ export function EventPage() {
               </StaggerItem>
             ))}
           </Stagger>
+        )}
+
+        {e?.description && (
+          <Reveal className="mt-10 max-w-3xl">
+            <h2 className="mb-3 text-2xl font-semibold">About this event</h2>
+            <p className="leading-relaxed whitespace-pre-line text-ink-dim">{e.description}</p>
+          </Reveal>
         )}
 
         <div className="mt-12 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
@@ -262,7 +286,24 @@ export function EventPage() {
                   Open seat map
                 </Badge>
               )}
-              {layout.data ? (
+              {layout.isError ? (
+                <div className="grid aspect-[4/3] w-full place-items-center text-center text-sm text-ink-dim">
+                  <div>
+                    <p>Couldn’t load the venue map.</p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mt-3"
+                      onClick={(ev) => {
+                        ev.preventDefault()
+                        void layout.refetch()
+                      }}
+                    >
+                      Try again
+                    </Button>
+                  </div>
+                </div>
+              ) : layout.data ? (
                 <VenuePreview
                   layout={layout.data}
                   zones={live.zones}
@@ -281,15 +322,21 @@ export function EventPage() {
 
       {/* Mobile: the CTA stays in reach. */}
       {e && !ended && (
-        <div className="glass fixed inset-x-0 bottom-16 z-30 flex items-center gap-3 border-t border-line/70 px-4 py-3 md:hidden">
+        <div className="glass fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-3 border-t border-line/70 px-4 py-3 md:hidden">
           <div className="mr-auto">
             <p className="text-xs text-ink-dim">from</p>
             <p className="mono font-semibold">{formatPrice(e.priceFrom)}</p>
           </div>
           <HeartButton eventId={e.id} />
-          <Button onClick={() => navigate(seatsHref)}>
-            Pick seats <Icon name="arrow" size={16} />
-          </Button>
+          {soldOut ? (
+            <Badge tone="err" dot className="h-10 px-3 text-sm">
+              Sold out
+            </Badge>
+          ) : (
+            <Button onClick={() => navigate(seatsHref)}>
+              Pick seats <Icon name="arrow" size={16} />
+            </Button>
+          )}
         </div>
       )}
     </div>

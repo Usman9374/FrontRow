@@ -61,7 +61,7 @@ export function Dialog({
             <RDialog.Content asChild forceMount>
               <motion.div
                 className={cn(
-                  'fixed top-1/2 left-1/2 z-50 w-[min(92vw,480px)] rounded-[var(--radius-card)] border border-line bg-surface p-6 shadow-3',
+                  'fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[min(92vw,480px)] overflow-y-auto overscroll-contain rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-3 sm:p-6',
                   className,
                 )}
                 initial={{
@@ -90,7 +90,7 @@ export function Dialog({
                   <RDialog.Description className="sr-only">{title}</RDialog.Description>
                 )}
                 {children && <div className="mt-5">{children}</div>}
-                {footer && <div className="mt-6 flex justify-end gap-2">{footer}</div>}
+                {footer && <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>}
                 <CloseButton />
               </motion.div>
             </RDialog.Content>

@@ -122,7 +122,10 @@ export function EventCard({
     >
       <Link
         to={`/events/${event.id}`}
-        className={cn('flex h-full outline-none', row ? 'flex-row' : 'flex-col')}
+        className={cn(
+          'flex h-full rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset',
+          row ? 'flex-row' : 'flex-col',
+        )}
       >
         <div className={row ? 'w-36 shrink-0 sm:w-56' : 'aspect-[16/10]'}>
           <Poster

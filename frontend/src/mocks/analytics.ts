@@ -59,6 +59,13 @@ const startOfDay = (ms: number) => {
   return d.getTime()
 }
 
+/** Midnight `n` calendar days after `ms` (calendar days, so a 23- or 25-hour DST day is fine). */
+const addDays = (ms: number, n: number) => {
+  const d = new Date(ms)
+  d.setDate(d.getDate() + n)
+  return d.getTime()
+}
+
 const FIRST = [
   'Ali',
   'Ayesha',
@@ -135,7 +142,7 @@ function syntheticBookings(e: DbEvent): SalesBooking[] {
     const t = days === 1 ? 1 : i / (days - 1)
     const ramp = 0.35 + 2.4 * t * t
     const launch = i < 2 ? 1.6 : 1
-    const weekend = [0, 5, 6].includes(new Date(from + i * DAY).getDay()) ? 1.25 : 1
+    const weekend = [0, 5, 6].includes(new Date(addDays(from, i)).getDay()) ? 1.25 : 1
     return ramp * launch * weekend * (0.7 + rand() * 0.6)
   })
   const cum: number[] = []
@@ -240,7 +247,7 @@ const confirmed = (b: SalesBooking) => b.status === 'CONFIRMED'
 export function dailySeries(events: DbEvent[], days: number, endMs = Date.now()) {
   const end = startOfDay(endMs)
   const map = new Map<string, { tickets: number; revenue: number }>()
-  for (let i = days - 1; i >= 0; i--) map.set(dayKey(end - i * DAY), { tickets: 0, revenue: 0 })
+  for (let i = days - 1; i >= 0; i--) map.set(dayKey(addDays(end, -i)), { tickets: 0, revenue: 0 })
   for (const e of events)
     for (const b of eventBookings(e)) {
       if (!confirmed(b)) continue
@@ -258,7 +265,7 @@ function eventDaily(e: DbEvent) {
   const map = new Map<string, { tickets: number; revenue: number }>()
   const from = startOfDay(new Date(e.saleStart).getTime())
   const to = startOfDay(Math.min(Date.now(), new Date(e.startsAt).getTime()))
-  for (let t = from; t <= to; t += DAY) map.set(dayKey(t), { tickets: 0, revenue: 0 })
+  for (let t = from; t <= to; t = addDays(t, 1)) map.set(dayKey(t), { tickets: 0, revenue: 0 })
   for (const b of eventBookings(e)) {
     if (!confirmed(b)) continue
     const row = map.get(b.day) ?? { tickets: 0, revenue: 0 }

@@ -115,6 +115,7 @@ const paths = {
   edit: <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z" />,
   'trend-up': <path d="m4 16 6-6 4 4 6-7M15 7h5v5" />,
   'trend-down': <path d="m4 8 6 6 4-4 6 7M15 17h5v-5" />,
+  'trend-flat': <path d="M4 12h16m-4-4 4 4-4 4" />,
   camera: (
     <>
       <path d="M4 8h3l2-3h6l2 3h3v11H4Z" />

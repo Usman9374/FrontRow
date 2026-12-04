@@ -302,9 +302,12 @@ export function Reviews({ eventId, ended }: { eventId: number; ended: boolean })
 
       {!d ? (
         reviews.isError ? (
-          <p className="text-sm text-err">
+          <div className="flex flex-wrap items-center gap-3 text-sm text-err">
             Couldn’t load reviews: {(reviews.error as Error).message}
-          </p>
+            <Button size="sm" variant="outline" onClick={() => void reviews.refetch()}>
+              Try again
+            </Button>
+          </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-[260px_minmax(0,1fr)]">
             <Skeleton className="h-40" />

@@ -16,8 +16,11 @@ export function Select({
   options,
   placeholder = 'Select…',
   className,
+  'aria-label': ariaLabel,
 }: {
   label?: string
+  /** Name for screen readers when there's no visible label. */
+  'aria-label'?: string
   value?: string
   onValueChange: (v: string) => void
   options: SelectOption[]
@@ -31,7 +34,8 @@ export function Select({
       <RSelect.Root value={value} onValueChange={onValueChange}>
         <RSelect.Trigger
           id={id}
-          className="inline-flex h-11 items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 text-[15px] text-ink outline-none transition-colors hover:border-ink-dim/50 focus-visible:border-brand data-[placeholder]:text-ink-dim"
+          aria-label={label ? undefined : ariaLabel}
+          className="inline-flex h-11 items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 text-[15px] text-ink outline-none transition-colors hover:border-ink-dim/50 focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/40 data-[placeholder]:text-ink-dim"
         >
           <RSelect.Value placeholder={placeholder} />
           <RSelect.Icon className="text-ink-dim">

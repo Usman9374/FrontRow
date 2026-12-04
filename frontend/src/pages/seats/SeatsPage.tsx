@@ -5,6 +5,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { ApiError } from '@/api/client'
 import { useEvent } from '@/api/events'
 import { useEventLayout } from '@/api/venues'
 import { Skeleton } from '@/components/Badge'
@@ -15,7 +16,11 @@ import { toast } from '@/components/toasts'
 import { TIERS, type TierKey } from '@/components/tiers'
 import { useSession } from '@/features/auth/session'
 import { MAX_PER_ORDER } from '@/features/booking/rules'
-import { GroupSizePicker, SelectionPanel } from '@/features/booking/SelectionPanel'
+import {
+  GroupSizePicker,
+  MobileSelectionBar,
+  SelectionPanel,
+} from '@/features/booking/SelectionPanel'
 import { selectionCount, useSelection } from '@/features/booking/selection'
 import { StandingDialog } from '@/features/booking/StandingDialog'
 import { Legend } from '@/features/venue/map/Legend'
@@ -142,7 +147,24 @@ export function SeatsPage() {
         <ErrorState
           title="Can't open the seat map"
           body={((event.error ?? layout.error) as Error).message}
-          action={<Button onClick={() => navigate('/events')}>Back to events</Button>}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {(event.error ?? layout.error) instanceof ApiError &&
+              ((event.error ?? layout.error) as ApiError).status === 404 ? null : (
+                <Button
+                  onClick={() => {
+                    if (event.isError) void event.refetch()
+                    if (layout.isError) void layout.refetch()
+                  }}
+                >
+                  Try again
+                </Button>
+              )}
+              <Button variant="outline" onClick={() => navigate('/events')}>
+                Back to events
+              </Button>
+            </div>
+          }
         />
       </div>
     )
@@ -154,7 +176,7 @@ export function SeatsPage() {
     : 0
 
   return (
-    <div className="mx-auto w-full max-w-[1500px] px-3 pt-4 pb-24 sm:px-6 md:pb-8">
+    <div className="mx-auto w-full max-w-[1500px] px-3 pt-4 pb-24 sm:px-6 lg:pb-8">
       <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <Link
@@ -165,7 +187,9 @@ export function SeatsPage() {
           </Link>
           {e ? (
             <>
-              <h1 className="truncate text-2xl font-bold sm:text-3xl">{e.title}</h1>
+              <h1 className="truncate text-2xl font-bold sm:text-3xl" title={e.title}>
+                {e.title}
+              </h1>
               <p className="mono mt-1 text-xs tracking-wide text-ink-dim uppercase">
                 {formatDate(e.startsAt)} · {formatTime(e.startsAt)} · {e.venueName}
               </p>
@@ -335,6 +359,8 @@ export function SeatsPage() {
           )}
         </aside>
       </div>
+
+      <MobileSelectionBar priceOf={priceOf} blocked={pickBlocked} />
 
       <StandingDialog
         key={standingZone?.id ?? 'none'}

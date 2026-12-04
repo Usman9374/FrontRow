@@ -10,7 +10,12 @@ const stamp = (d: Date) =>
     .toISOString()
     .replace(/[-:]/g, '')
     .replace(/\.\d{3}/, '')
-const esc = (s: string) => s.replace(/[\;,]/g, (c) => `\\${c}`).replace(/\n/g, '\\n')
+/** RFC 5545 text escaping: backslash first, then ; , and newlines. */
+const esc = (s: string) =>
+  s
+    .replace(/\\/g, '\\\\')
+    .replace(/[;,]/g, (c) => `\\${c}`)
+    .replace(/\n/g, '\\n')
 
 function details(t: Ticket) {
   const seat = t.seatLabel

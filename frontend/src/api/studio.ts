@@ -113,15 +113,22 @@ function useInvalidateEvents() {
     void qc.invalidateQueries({ queryKey: ['admin'] })
     void qc.invalidateQueries({ queryKey: ['events'] })
     void qc.invalidateQueries({ queryKey: ['event'] })
+    void qc.invalidateQueries({ queryKey: ['cities'] })
   }
 }
 
 export function useSaveEvent(id: number | null) {
   const invalidate = useInvalidateEvents()
+  const qc = useQueryClient()
+  const uid = useUid()
   return useMutation({
     mutationFn: (body: EventFormBody) =>
       id === null ? studioApi.create(body) : studioApi.update(id, body),
-    onSuccess: invalidate,
+    onSuccess: (saved) => {
+      // Seed the cache with what the server saved, so reopening the form never shows old values.
+      qc.setQueryData(['studio', uid, 'event', saved.id], saved)
+      invalidate()
+    },
   })
 }
 

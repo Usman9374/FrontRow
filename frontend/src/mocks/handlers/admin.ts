@@ -48,7 +48,7 @@ export const adminHandlers = [
         n +
         new Set(
           eventBookings(e)
-            .filter((b) => b.createdAt >= today)
+            .filter((b) => b.createdAt >= today && b.status === 'CONFIRMED')
             .map((b) => b.ref),
         ).size,
       0,
@@ -96,6 +96,8 @@ export const adminHandlers = [
       return apiError(422, 'VALIDATION', i.message, i.field)
     }
     const patch = parsed.data
+    if (patch.role === undefined && patch.status === undefined)
+      return apiError(422, 'VALIDATION', 'Change the role or the status.', null)
     if (u.id === g.user.id && (patch.role !== undefined || patch.status !== undefined))
       return apiError(
         422,
@@ -193,7 +195,8 @@ export const adminHandlers = [
     const q = p.get('q')?.toLowerCase().trim()
     const limit = Math.min(200, Number(p.get('limit') ?? 50))
     const rows = ledger.audit
-      .filter((a) => !crid || a.clientRequestId === crid)
+      // A prefix is enough: the table shows the first 8 characters of each id.
+      .filter((a) => !crid || (a.clientRequestId ?? '').startsWith(crid))
       .filter((a) => !action || a.action.startsWith(action))
       .filter(
         (a) => !q || `${a.actorName} ${a.details} ${a.entityId ?? ''}`.toLowerCase().includes(q),

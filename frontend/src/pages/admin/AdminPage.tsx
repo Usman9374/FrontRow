@@ -35,6 +35,7 @@ import { compactRs } from '@/features/analytics/format'
 import { VenuePreview } from '@/features/venue/VenuePreview'
 import { cn } from '@/lib/cn'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
+import { useDebounced } from '@/lib/useDebounced'
 
 const TABS = ['overview', 'users', 'approvals', 'audit'] as const
 type Tab = (typeof TABS)[number]
@@ -179,7 +180,8 @@ function Users() {
   const me = useSession((s) => s.user)!
   const [q, setQ] = useState('')
   const [role, setRole] = useState('all')
-  const users = useAdminUsers({ q: q.trim() || undefined, role: role === 'all' ? undefined : role })
+  const search = useDebounced(q.trim())
+  const users = useAdminUsers({ q: search || undefined, role: role === 'all' ? undefined : role })
   const patch = usePatchUser()
   const [confirm, setConfirm] = useState<AdminUser | null>(null)
 
@@ -225,6 +227,7 @@ function Users() {
         ) : (
           <Select
             className="w-40"
+            aria-label={`Role for ${u.fullName}`}
             value={u.role}
             onValueChange={(v) => v !== u.role && change(u, { role: v as Role })}
             options={ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))}
@@ -444,11 +447,12 @@ function ApprovalCard({ event: e }: { event: StudioEvent }) {
         </div>
         <Button
           loading={review.isPending && review.variables?.approve}
+          disabled={review.isPending}
           onClick={() => decide(true)}
         >
           <Icon name="check" size={16} /> Approve & publish
         </Button>
-        <Button variant="outline" onClick={() => setRejecting(true)}>
+        <Button variant="outline" disabled={review.isPending} onClick={() => setRejecting(true)}>
           Request changes
         </Button>
       </div>
@@ -510,10 +514,12 @@ function Audit() {
   const [action, setAction] = useState('all')
   const [crid, setCrid] = useState('')
   const [q, setQ] = useState('')
+  const cridSearch = useDebounced(crid.trim())
+  const search = useDebounced(q.trim())
   const audit = useAudit({
     action: action === 'all' ? undefined : action,
-    clientRequestId: crid.trim() || undefined,
-    q: q.trim() || undefined,
+    clientRequestId: cridSearch || undefined,
+    q: search || undefined,
     limit: 200,
   })
 

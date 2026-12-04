@@ -154,6 +154,7 @@ export function DiscoverPage() {
         </div>
         <Select
           className="w-[180px]"
+          aria-label="Sort events"
           value={f.sort}
           onValueChange={(v) => set({ sort: v })}
           options={[

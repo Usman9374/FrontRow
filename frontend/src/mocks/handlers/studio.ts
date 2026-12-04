@@ -102,7 +102,9 @@ export const studioHandlers = [
 
     const upcomingAll = events.filter((e) => e.status === 'PUBLISHED')
     const cap = upcomingAll.reduce((n, e) => n + e.capacity, 0)
-    const sold = upcomingAll.reduce((n, e) => n + (e.capacity - e.seatsLeft), 0)
+    // Sold = confirmed tickets (the same source as tickets sold and revenue), not seats that
+    // are merely held or blocked on the live map.
+    const sold = upcomingAll.reduce((n, e) => n + eventTotals(e).tickets, 0)
     const occupancy = cap ? Math.round((sold / cap) * 1000) / 10 : 0
     // Occupancy `days` ago: remove what was sold in this period.
     const soldBefore =
@@ -246,8 +248,10 @@ export const studioHandlers = [
           if (body.venue.mode === 'existing') venueId = body.venue.venueId
           else {
             const params = clampParams(body.venue.kind, body.venue.params)
+            // Editing an event on a custom venue updates that venue instead of adding another.
+            const prior = existing ? studio.venues.find((x) => x.id === existing.venueId) : null
             const v = {
-              id: studio.seq.venue++,
+              id: prior?.id ?? studio.seq.venue,
               name: body.venue.name,
               city: body.venue.city,
               kind: body.venue.kind,
@@ -255,8 +259,11 @@ export const studioHandlers = [
             }
             const row = registerVenue(v)
             if (row.capacity < 10 || row.capacity > 80_000) {
-              delete venueLayouts[v.id]
-              db.venues.splice(db.venues.indexOf(row), 1)
+              if (prior) registerVenue(prior)
+              else {
+                delete venueLayouts[v.id]
+                db.venues.splice(db.venues.indexOf(row), 1)
+              }
               return apiError(
                 422,
                 'VALIDATION',
@@ -264,7 +271,27 @@ export const studioHandlers = [
                 'venue',
               )
             }
-            studio.venues.push(v)
+            // The tiers must be priced before the venue is kept.
+            const keys = tierKeysOf(v.id)
+            const unpriced = keys.find((k) => !body.tiers.some((t) => t.tierKey === k))
+            if (unpriced) {
+              if (prior) registerVenue(prior)
+              else {
+                delete venueLayouts[v.id]
+                db.venues.splice(db.venues.indexOf(row), 1)
+              }
+              return apiError(
+                422,
+                'VALIDATION',
+                `Set a price for every tier in this venue (missing ${unpriced}).`,
+                'tiers',
+              )
+            }
+            if (prior) Object.assign(prior, v)
+            else {
+              studio.venues.push(v)
+              studio.seq.venue++
+            }
             venueId = v.id
           }
         }
@@ -352,6 +379,13 @@ export const studioHandlers = [
         'VALIDATION',
         'The event date has passed. Edit it before submitting.',
         'startsAt',
+      )
+    if (new Date(e.saleEnd).getTime() <= Date.now())
+      return apiError(
+        422,
+        'VALIDATION',
+        'Ticket sales would already be closed. Move the sale end date before submitting.',
+        'saleEnd',
       )
     const row = { ...e, status: 'PENDING' as const, rejectReason: null }
     upsertEvent(row)

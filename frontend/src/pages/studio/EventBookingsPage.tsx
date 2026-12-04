@@ -24,6 +24,16 @@ import { formatDate, formatPrice, formatTime } from '@/lib/format'
 
 const PAGE = 50
 
+/** The most rows one CSV export asks for. */
+const EXPORT_CAP = 20_000
+
+/** `2026-12-04 19:30` in the viewer's time zone (spreadsheets read it as a date). */
+const localStamp = (iso: string) => {
+  const d = new Date(iso)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
 export function EventBookingsPage() {
   const id = Number(useParams().id)
   const [params, setParams] = useSearchParams()
@@ -56,7 +66,7 @@ export function EventBookingsPage() {
   const exportCsv = async () => {
     setExporting(true)
     try {
-      const all = await studioApi.attendees(id, { ...filters, page: 1, pageSize: 20_000 })
+      const all = await studioApi.attendees(id, { ...filters, page: 1, pageSize: EXPORT_CAP })
       const csv = toCsv(all.items, [
         { header: 'Booking ref', value: (r) => r.ref },
         { header: 'Name', value: (r) => r.name },
@@ -66,14 +76,19 @@ export function EventBookingsPage() {
         { header: 'Total (Rs)', value: (r) => Math.round(r.total / 100) },
         { header: 'Status', value: (r) => r.status },
         { header: 'Checked in', value: (r) => r.checkedIn },
-        { header: 'Booked at', value: (r) => r.createdAt },
+        { header: 'Booked at', value: (r) => localStamp(r.createdAt) },
       ])
       const slug = (event.data?.title ?? `event-${id}`)
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')
       downloadCsv(`${slug}-attendees.csv`, csv)
-      toast.ok('CSV exported', `${all.items.length.toLocaleString('en-PK')} rows.`)
+      if (all.total > all.items.length)
+        toast.info(
+          'CSV exported (first rows only)',
+          `${all.items.length.toLocaleString('en-PK')} of ${all.total.toLocaleString('en-PK')} rows. Narrow the filters to export the rest.`,
+        )
+      else toast.ok('CSV exported', `${all.items.length.toLocaleString('en-PK')} rows.`)
     } catch (e) {
       toast.err('Export failed', e instanceof ApiError ? e.message : undefined)
     } finally {
