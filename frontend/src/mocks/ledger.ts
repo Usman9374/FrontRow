@@ -464,6 +464,19 @@ export function saveLedger() {
 }
 saveLedger()
 
+// Another tab (say, the admin in a second window) changed the ledger: take its copy, so this
+// tab doesn't write its stale one back over it on its next save.
+if (typeof window !== 'undefined')
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY || !e.newValue) return
+    try {
+      const fresh = JSON.parse(e.newValue) as Ledger
+      if (fresh.v === VERSION) Object.assign(ledger, fresh)
+    } catch {
+      /* ignore a half-written value */
+    }
+  })
+
 export function audit(row: Omit<AuditRow, 'id' | 'createdAt'>) {
   ledger.audit.push({ ...row, id: ledger.seq.audit++, createdAt: Date.now() })
   if (ledger.audit.length > 500) ledger.audit.splice(0, ledger.audit.length - 500)

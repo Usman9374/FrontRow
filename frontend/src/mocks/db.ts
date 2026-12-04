@@ -45,6 +45,26 @@ export const db = {
   ),
 }
 
+// Another tab signed in, registered or changed a user: take its copy of these tables.
+if (typeof window !== 'undefined')
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY || !e.newValue) return
+    try {
+      const fresh = JSON.parse(e.newValue) as Persisted
+      const overrides = new Map(fresh.userOverrides ?? [])
+      const seedIds = new Set(seedUsers.map((u) => u.id))
+      db.users = [
+        ...structuredClone(seedUsers).map((u) => ({ ...u, ...overrides.get(u.id) })),
+        ...fresh.extraUsers.filter((u) => !seedIds.has(u.id)),
+      ]
+      db.sessions = new Map(fresh.sessions)
+      db.nextUserId = fresh.nextUserId
+      db.favourites = new Map((fresh.favourites ?? []).map(([u, ids]) => [u, new Set(ids)]))
+    } catch {
+      /* ignore a half-written value */
+    }
+  })
+
 export function persist() {
   const seedIds = new Set(seedUsers.map((u) => u.id))
   const userOverrides: Persisted['userOverrides'] = seedUsers.flatMap((s) => {

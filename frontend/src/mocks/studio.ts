@@ -101,10 +101,30 @@ export function upsertEvent(e: DbEvent) {
   saveStudio()
 }
 
-// Apply saved venues and events on load, before any handler builds a seat map.
-for (const v of studio.venues) registerVenue(v)
-for (const e of studio.events) {
-  const i = db.events.findIndex((x) => x.id === e.id)
-  if (i >= 0) db.events[i] = e
-  else db.events.push(e)
+/** Merge the saved venues and events into the live db. */
+function applyStudio() {
+  for (const v of studio.venues) registerVenue(v)
+  for (const e of studio.events) {
+    const i = db.events.findIndex((x) => x.id === e.id)
+    if (i >= 0) db.events[i] = e
+    else db.events.push(e)
+  }
 }
+
+// Apply saved venues and events on load, before any handler builds a seat map.
+applyStudio()
+
+// Another tab saved (an organizer submitted, an admin approved): pick its changes up here,
+// so the roles can be demoed side by side in separate tabs.
+if (typeof window !== 'undefined')
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY || !e.newValue) return
+    try {
+      const fresh = JSON.parse(e.newValue) as StudioStore
+      if (fresh.v !== VERSION) return
+      Object.assign(studio, fresh)
+      applyStudio()
+    } catch {
+      /* ignore a half-written value */
+    }
+  })
