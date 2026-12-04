@@ -131,7 +131,7 @@ export function LandingPage() {
   const featured = useEvents({ sort: 'popular', pageSize: 6 })
   const signedIn = useSession((s) => !!s.user)
   const eventCount = featured.data?.total
-  const biggest = Math.max(26196, ...(featured.data?.items.map((e) => e.capacity) ?? []))
+  const biggest = Math.max(0, ...(featured.data?.items.map((e) => e.capacity) ?? []))
 
   return (
     <>
@@ -167,7 +167,7 @@ export function LandingPage() {
             </Reveal>
             <Reveal delay={0.24} className="mt-10 grid max-w-md grid-cols-3 gap-6">
               {[
-                { n: biggest, label: 'seats in one stadium' },
+                { n: biggest, label: 'seats in one venue' },
                 { n: 5, label: 'venue types' },
                 { n: 0, label: 'double bookings' },
               ].map((s) => (

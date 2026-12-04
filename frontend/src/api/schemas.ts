@@ -3,6 +3,12 @@ import { z } from 'zod'
 // The API contract (docs/ORACLE_HANDOFF.md#api-contract). Every response is parsed
 // through these, so a backend that drifts from the contract fails loudly in dev.
 
+/**
+ * An optional field that a database may send as null: null and a missing key both read as
+ * undefined, so the backend doesn't have to strip nulls out of its rows.
+ */
+const opt = <T extends z.ZodType>(schema: T) => schema.nullish().transform((v) => v ?? undefined)
+
 export const Role = z.enum(['CUSTOMER', 'ORGANIZER', 'STAFF', 'ADMIN'])
 export type Role = z.infer<typeof Role>
 
@@ -18,7 +24,7 @@ export type User = z.infer<typeof User>
 
 export const AuthResponse = z.object({
   user: User,
-  token: z.string().optional(),
+  token: opt(z.string()),
 })
 export type AuthResponse = z.infer<typeof AuthResponse>
 
@@ -68,7 +74,7 @@ export const Event = z.object({
   capacity: z.number(),
   /** An uploaded poster (organizer studio). Without one the card draws a generated poster. */
   posterUrl: z.string().nullish(),
-  description: z.string().optional(),
+  description: opt(z.string()),
 })
 export type Event = z.infer<typeof Event>
 
@@ -110,8 +116,8 @@ export const VenueLayout = z.object({
       id: z.string(),
       kind: z.enum(['pitch', 'field', 'stage', 'screen', 'gate', 'label']),
       path: z.string(),
-      label: z.string().optional(),
-      labelAt: Point.optional(),
+      label: opt(z.string()),
+      labelAt: opt(Point),
     }),
   ),
   zones: z.array(
@@ -122,9 +128,9 @@ export const VenueLayout = z.object({
       path: z.string(),
       standing: z.boolean(),
       capacity: z.number().int().positive(),
-      level: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
-      labelAt: Point.optional(),
-      focus: Point.optional(),
+      level: opt(z.union([z.literal(1), z.literal(2), z.literal(3)])),
+      labelAt: opt(Point),
+      focus: opt(Point),
       rows: z.array(
         z.object({
           label: z.string(),
@@ -135,10 +141,10 @@ export const VenueLayout = z.object({
               x: z.number(),
               y: z.number(),
               col: z.number().int(),
-              accessible: z.boolean().optional(),
+              accessible: opt(z.boolean()),
             }),
           ),
-          focus: Point.optional(),
+          focus: opt(Point),
         }),
       ),
     }),
@@ -226,6 +232,13 @@ export type Attendee = z.infer<typeof Attendee>
 export const PaymentToken = z.enum(['tok_ok', 'tok_decline', 'tok_timeout'])
 export type PaymentToken = z.infer<typeof PaymentToken>
 
+/** The attendee as stored on a booking (read back without the form's input rules). */
+export const AttendeeView = z.object({
+  fullName: z.string(),
+  email: z.string(),
+  phone: z.string(),
+})
+
 export const BookingBody = z.object({
   clientRequestId: z.string(),
   holdId: z.string(),
@@ -263,7 +276,7 @@ export const Booking = z.object({
   status: z.enum(['CONFIRMED', 'CANCELLED']),
   eventId: z.number(),
   event: EventSummary,
-  attendee: Attendee,
+  attendee: AttendeeView,
   items: z.array(HoldItem),
   subtotal: z.number(),
   discount: z.number(),
@@ -308,7 +321,11 @@ export type Review = z.infer<typeof Review>
 export const ReviewList = z.object({
   items: z.array(Review),
   count: z.number(),
-  average: z.number(),
+  /** 0 when there are no reviews (a Mongo $avg over nothing is null: that reads as 0 too). */
+  average: z
+    .number()
+    .nullable()
+    .transform((v) => v ?? 0),
   breakdown: z.array(z.number()).length(5),
   canReview: z.boolean(),
   reason: z.string().nullable(),
@@ -537,7 +554,8 @@ export const AttendeeRow = z.object({
   status: z.enum(['CONFIRMED', 'CANCELLED']),
   checkedIn: z.number(),
   createdAt: z.string(),
-  synthetic: z.boolean(),
+  /** Mock only: a made-up history row. The real backend can leave it out. */
+  synthetic: z.boolean().default(false),
 })
 export type AttendeeRow = z.infer<typeof AttendeeRow>
 export const AttendeeList = z.object({

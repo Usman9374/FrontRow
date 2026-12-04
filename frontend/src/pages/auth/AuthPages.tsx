@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { motion } from 'motion/react'
+import { motion, useIsPresent } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 import { useForm, type FieldValues, type Path, type UseFormSetError } from 'react-hook-form'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { authApi } from '@/api/auth'
 import { ApiError } from '@/api/client'
 import { LoginBody, RegisterBody, type Role, type User } from '@/api/schemas'
@@ -68,8 +68,12 @@ function AuthShell({
 }) {
   const user = useSession((s) => s.user)
   const nextPath = useNextPath()
-  // Same target as useAfterAuth, so this redirect can't race the one after signing in.
-  if (user) return <Navigate to={nextPath(user.role)} replace />
+  const { pathname } = useLocation()
+  // Signed in already: leave the auth page. Only while the URL is still this page: during
+  // the exit animation this component renders under the next URL, where it must not redirect.
+  const onAuthPage = pathname === '/login' || pathname === '/register'
+  const present = useIsPresent()
+  if (user && onAuthPage && present) return <Navigate to={nextPath(user.role)} replace />
   return (
     <div className="mx-auto grid min-h-[calc(100dvh-4rem)] max-w-6xl items-center gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_440px]">
       <Reveal className="hidden lg:block">

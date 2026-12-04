@@ -50,7 +50,9 @@ async function raw(
   const t0 = performance.now()
   const res = await fetch(API_BASE + path, {
     method,
+    credentials: 'include',
     headers: {
+      Accept: 'application/json',
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...headers,
@@ -65,7 +67,10 @@ const ATTENDEE = { fullName: 'Retry Lab', email: 'lab@frontrow.test', phone: '03
 
 export function RetryLabPage() {
   const events = useEvents({ pageSize: 50, sort: 'date' })
-  const [eventId, setEventId] = useState(118)
+  // Any seated event that's on sale (standing grounds have no single seat to race for).
+  const bookable = (events.data?.items ?? []).filter((e) => e.venueKind !== 'ground')
+  const [picked, setEventId] = useState<number | null>(null)
+  const eventId = picked ?? bookable[0]?.id ?? 0
   const [busy, setBusy] = useState<string | null>(null)
   const [runs, setRuns] = useState<Run[]>([])
   const [last, setLast] = useState<BookingBody | null>(null)
@@ -282,9 +287,7 @@ export function RetryLabPage() {
               label="Event"
               value={String(eventId)}
               onValueChange={(v) => setEventId(Number(v))}
-              options={(events.data?.items ?? [])
-                .filter((e) => e.venueKind !== 'ground')
-                .map((e) => ({ value: String(e.id), label: e.title }))}
+              options={bookable.map((e) => ({ value: String(e.id), label: e.title }))}
             />
           </div>
         }
@@ -304,7 +307,7 @@ export function RetryLabPage() {
             <p className="mt-1 flex-1 text-sm text-ink-dim">{t.body}</p>
             <Button
               className="mt-4"
-              disabled={t.disabled || (busy !== null && busy !== t.key)}
+              disabled={!eventId || t.disabled || (busy !== null && busy !== t.key)}
               loading={busy === t.key}
               onClick={t.onRun}
               title={t.disabled ? 'Run T09 first' : undefined}
