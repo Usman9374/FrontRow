@@ -10,6 +10,8 @@ interface Persisted {
   sessions: [string, number][]
   extraUsers: DbUser[]
   nextUserId: number
+  /** userId → saved event ids (Oracle: FAVOURITES(user_id, event_id)). */
+  favourites?: [number, number[]][]
 }
 
 function load(): Persisted {
@@ -31,6 +33,9 @@ export const db = {
   /** token → userId. Real backend: JWT or an httpOnly session cookie. */
   sessions: new Map<string, number>(saved.sessions),
   nextUserId: saved.nextUserId,
+  favourites: new Map<number, Set<number>>(
+    (saved.favourites ?? []).map(([u, ids]) => [u, new Set(ids)]),
+  ),
 }
 
 export function persist() {
@@ -39,6 +44,7 @@ export function persist() {
     sessions: [...db.sessions],
     extraUsers: db.users.filter((u) => !seedIds.has(u.id)),
     nextUserId: db.nextUserId,
+    favourites: [...db.favourites].map(([u, ids]) => [u, [...ids]]),
   }
   localStorage.setItem(KEY, JSON.stringify(data))
 }
