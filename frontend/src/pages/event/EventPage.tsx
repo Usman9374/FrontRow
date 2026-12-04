@@ -2,8 +2,8 @@
 // prices, a small venue preview and the "Pick seats" call to action.
 
 import { motion } from 'motion/react'
-import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useEvent } from '@/api/events'
 import { useEventLayout } from '@/api/venues'
 import { Badge, Skeleton } from '@/components/Badge'
@@ -16,6 +16,7 @@ import { ErrorState } from '@/components/States'
 import { TierChip } from '@/components/TierChip'
 import { TIERS, type TierKey } from '@/components/tiers'
 import { HeartButton } from '@/features/favourites/HeartButton'
+import { Reviews } from '@/features/reviews/Reviews'
 import type { VenueLayout, ZoneCount } from '@/features/venue/types'
 import { useSeatStatus } from '@/features/venue/useSeatStatus'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
@@ -35,10 +36,22 @@ export function EventPage() {
   const id = Number(useParams().id)
   const navigate = useNavigate()
   const reduced = useReducedMotion()
+  const location = useLocation()
   const event = useEvent(id)
+  const ended = event.data?.status === 'COMPLETED'
   const layout = useEventLayout(event.data ? id : undefined)
-  const live = useSeatStatus(id)
+  const live = useSeatStatus(id, undefined, !!event.data && !ended)
   const [hoverTier, setHoverTier] = useState<TierKey | null>(null)
+
+  // Links like "Write a review" land on #reviews once the page has content.
+  useEffect(() => {
+    if (location.hash !== '#reviews' || !event.data) return
+    const t = window.setTimeout(
+      () => document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth' }),
+      400,
+    )
+    return () => clearTimeout(t)
+  }, [location.hash, event.data])
 
   // Live "left" per tier = sum of its zones.
   const perTier = useMemo(() => {
@@ -108,12 +121,20 @@ export function EventPage() {
                 <p className="mt-3 text-lg text-ink-dim">{e.subtitle}</p>
               </Reveal>
             </div>
-            <Reveal delay={0.15} className="flex items-center gap-3 max-md:hidden">
-              <HeartButton eventId={e.id} size="lg" />
-              <Button size="lg" onClick={() => navigate(seatsHref)}>
-                Pick seats <Icon name="arrow" size={18} />
-              </Button>
-            </Reveal>
+            {ended ? (
+              <Reveal delay={0.15}>
+                <Badge tone="neutral" dot className="h-8 px-3 text-sm">
+                  This event has ended
+                </Badge>
+              </Reveal>
+            ) : (
+              <Reveal delay={0.15} className="flex items-center gap-3 max-md:hidden">
+                <HeartButton eventId={e.id} size="lg" />
+                <Button size="lg" onClick={() => navigate(seatsHref)}>
+                  Pick seats <Icon name="arrow" size={18} />
+                </Button>
+              </Reveal>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
@@ -140,8 +161,10 @@ export function EventPage() {
                 },
                 {
                   icon: 'ticket',
-                  label: 'Tickets left',
-                  value: `${e.seatsLeft.toLocaleString()} of ${e.capacity.toLocaleString()}`,
+                  label: ended ? 'Attendance' : 'Tickets left',
+                  value: ended
+                    ? `${(e.capacity - e.seatsLeft).toLocaleString()} of ${e.capacity.toLocaleString()}`
+                    : `${e.seatsLeft.toLocaleString()} of ${e.capacity.toLocaleString()}`,
                 },
               ] as { icon: IconName; label: string; value: string }[]
             ).map((it, i) => (
@@ -183,7 +206,9 @@ export function EventPage() {
                           <div className="ml-auto text-right">
                             <p className="mono font-semibold">{formatPrice(t.price)}</p>
                             <p className="mono text-xs text-ink-dim">
-                              {c === undefined ? (
+                              {ended ? (
+                                'Sales closed'
+                              ) : c === undefined ? (
                                 '…'
                               ) : c.left === 0 ? (
                                 <span className="text-err">Sold out</span>
@@ -203,7 +228,7 @@ export function EventPage() {
                     </div>
                   ))}
             </div>
-            {live.ready && (
+            {live.ready && !ended && (
               <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-dim">
                 <span className="size-1.5 animate-pulse rounded-full bg-ok" /> Live availability
               </p>
@@ -215,20 +240,27 @@ export function EventPage() {
               <h2 id="venue-h" className="text-2xl font-semibold">
                 The venue
               </h2>
-              {e && (
+              {e && !ended && (
                 <Link to={seatsHref} className="text-sm text-brand hover:underline">
                   Open seat map →
                 </Link>
               )}
             </div>
             <Link
-              to={seatsHref}
+              to={ended ? '#' : seatsHref}
               aria-label="Open the seat map"
-              className="group relative block overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface p-4 transition-colors hover:border-brand/50"
+              aria-disabled={ended || undefined}
+              onClick={(ev) => ended && ev.preventDefault()}
+              className={cn(
+                'group relative block overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface p-4 transition-colors',
+                ended ? 'cursor-default' : 'hover:border-brand/50',
+              )}
             >
-              <Badge tone="brand" className="absolute right-3 bottom-3 z-10">
-                Open seat map
-              </Badge>
+              {!ended && (
+                <Badge tone="brand" className="absolute right-3 bottom-3 z-10">
+                  Open seat map
+                </Badge>
+              )}
               {layout.data ? (
                 <VenuePreview
                   layout={layout.data}
@@ -242,10 +274,12 @@ export function EventPage() {
             </Link>
           </section>
         </div>
+
+        {e && <Reviews eventId={e.id} ended={ended} />}
       </Container>
 
       {/* Mobile: the CTA stays in reach. */}
-      {e && (
+      {e && !ended && (
         <div className="glass fixed inset-x-0 bottom-16 z-30 flex items-center gap-3 border-t border-line/70 px-4 py-3 md:hidden">
           <div className="mr-auto">
             <p className="text-xs text-ink-dim">from</p>

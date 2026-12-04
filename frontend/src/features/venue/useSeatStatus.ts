@@ -29,6 +29,8 @@ const empty: LiveStatus = {
 export function useSeatStatus(
   eventId: number,
   onChange?: (changes: [string, SeatStatus][], first: boolean) => void,
+  /** Off for events that are over: nothing to poll. */
+  enabled = true,
 ): LiveStatus {
   const [state, setState] = useState<LiveStatus>(empty)
   const cb = useRef(onChange)
@@ -40,6 +42,7 @@ export function useSeatStatus(
     let timer = 0
     const ctrl = new AbortController()
     setState(empty)
+    if (!enabled) return
 
     const poll = async () => {
       if (document.hidden && version !== undefined) {
@@ -86,7 +89,7 @@ export function useSeatStatus(
       ctrl.abort()
       clearTimeout(timer)
     }
-  }, [eventId])
+  }, [eventId, enabled])
 
   return state
 }
