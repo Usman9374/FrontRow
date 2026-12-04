@@ -135,6 +135,7 @@ export const VenueLayout = z.object({
               accessible: z.boolean().optional(),
             }),
           ),
+          focus: Point.optional(),
         }),
       ),
     }),

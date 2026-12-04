@@ -173,6 +173,7 @@ function tables(p: HallParams, meta: { id: string; name: string }): VenueLayout 
       }
       const row = buildRow(id, t, slots)
       row.label = `T${t + 1}`
+      row.focus = { x: cx, y: cy }
       row.seats = row.seats.map((s, i) => ({
         ...s,
         id: `${id}-T${t + 1}-${i}`,

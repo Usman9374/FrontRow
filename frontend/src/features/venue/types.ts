@@ -55,6 +55,8 @@ export interface Zone {
 export interface Row {
   label: string
   seats: Seat[]
+  /** Overrides the zone's focus, e.g. chairs around a round table face the table. */
+  focus?: Point
 }
 
 export interface Seat {
