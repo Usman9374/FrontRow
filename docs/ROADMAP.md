@@ -399,9 +399,9 @@ Build:
 - `/admin`: platform stats, users table (change role, deactivate), event approval queue, audit-log viewer (who, what, when, `client_request_id`).
 
 Done when:
-- [ ] All 4 analytics reports render from mock data shaped like the Oracle query output.
-- [ ] Create → approve → publish → book → scan works across roles.
-- [ ] Staff cannot open `/studio` or `/admin`, and an organizer cannot open `/admin` (403).
+- [x] All 4 analytics reports render from mock data shaped like the Oracle query output.
+- [x] Create → approve → publish → book → scan works across roles.
+- [x] Staff cannot open `/studio` or `/admin`, and an organizer cannot open `/admin` (403).
 
 Size: one session.
 

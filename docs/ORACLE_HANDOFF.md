@@ -51,11 +51,13 @@ Prices are stored in paisa (`NUMBER(12)`) to avoid rounding issues. Every table 
 | cursor demo | inside `sp_release_expired_holds` | Explicit cursor over expired holds, releasing each one. |
 | anonymous block | test script | A nested block that calls `sp_book_seats` and handles `NO_DATA_FOUND` + the custom errors. |
 
-Analytics (the frontend shows these on `/studio/reports`, shaped as `{ date, value, ... }` rows):
-1. Running total: `SUM(total) OVER (PARTITION BY event_id ORDER BY booking_day)`
-2. Moving window: `AVG(tickets) OVER (ORDER BY day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)`
-3. Ranking: `RANK() OVER (PARTITION BY event_id ORDER BY tier_revenue DESC)`
-4. Trend: `tickets - LAG(tickets) OVER (PARTITION BY event_id ORDER BY day)`
+Analytics (the frontend shows these on `/studio/reports`; days are local `yyyy-mm-dd`, money in paisa). Each report's rows:
+1. Running total `running-total`: `SUM(total) OVER (PARTITION BY event_id ORDER BY booking_day)` → `{ eventId, eventTitle, day, revenue, runningRevenue }`
+2. Moving window `moving-avg`: `AVG(tickets) OVER (ORDER BY day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)` → `{ day, tickets, movingAvg7 }` (across the caller's events, last `days` days)
+3. Ranking `tier-rank`: `RANK() OVER (PARTITION BY event_id ORDER BY tier_revenue DESC)` → `{ eventId, eventTitle, tierKey, tierName, revenue, tickets, rnk }`
+4. Trend `trend`: `tickets - LAG(tickets) OVER (PARTITION BY event_id ORDER BY day)` → `{ eventId, eventTitle, day, tickets, prevTickets, delta, direction: 'UP' | 'DOWN' | 'FLAT' }`
+
+The mock has no real sales history behind the seeded seat maps, so `frontend/src/mocks/analytics.ts` makes one up deterministically (every sold seat belongs to a synthetic booking on some day of the sale window) and adds real bookings on top.
 
 Indexes worth trying for the plan comparison:
 - `EVENT_SEATS(event_id, status)` for availability lookups.
@@ -104,15 +106,43 @@ Base URL `/api`. JSON only. Auth via an httpOnly cookie or a Bearer token (backe
 | GET | `/tickets/:code` | owner, staff, admin | | `Ticket` |
 | GET | `/events/:id/reviews` | public | **MongoDB** `find({eventId}).sort({createdAt:-1})` | `{ items: Review[], count, average, breakdown: [n1..n5], canReview, reason }`. `canReview`/`reason` depend on the caller's token |
 | POST | `/events/:id/reviews` | customer who attended | **MongoDB** `insertOne` | body `{ rating 1–5, title 3–80, body 10–1000, tags[≤5] }` → `Review`, 201. Allowed with a USED ticket, or a VALID one once the event has started; one review per user per event (409 `REVIEW_NOT_ALLOWED`) |
-| GET | `/admin/audit` | admin | `AUDIT_LOG` | query `clientRequestId`, `limit` (≤200) → `{ items: AuditRow[] }`, newest first |
-| GET | `/studio/stats` | organizer | views | stat boxes + daily series |
-| GET | `/studio/reports/:type` | organizer | analytics SQL | `running-total`, `moving-avg`, `tier-rank`, `trend` |
-| GET/POST/PUT | `/studio/events[/:id]` | organizer | | create/edit (server-side validation) |
-| GET | `/studio/events/:id/bookings` | organizer | | |
-| POST | `/gate/scan` | staff | `sp_check_in` | `{ ticketCode, eventId }` → `{ result, ticket }` |
-| GET/PATCH | `/admin/users[/:id]` | admin | | |
-| GET/POST | `/admin/events/:id/approve` | admin | | |
-| GET | `/admin/audit` | admin | | |
+| GET | `/studio/stats` | organizer, admin | views over `BOOKINGS`, `EVENT_SEATS`, `CHECK_INS` | query `days` (7–90, default 30) → `{ days, stats: { ticketsSold, revenue, occupancyPct, checkIns }, daily: [{ day, tickets, revenue }], upcoming: StudioEvent[] }`. Each stat is `{ value, changePct }` against the previous `days` (`changePct` null when there's nothing to compare; occupancy change is in percentage points). Organizers see their own events, admins everyone's |
+| GET | `/studio/reports/:type` | organizer, admin | the analytics SQL (below) | `type` is `running-total`, `moving-avg`, `tier-rank` or `trend`; query `eventId?`, `days?`. Returns `{ type, sql, rows }`, rows shaped as listed under "Analytics" |
+| GET | `/studio/venues` | organizer, admin | `VENUES` + capacity | `{ items: [{ id, name, kind, city, capacity, tierKeys[] }] }` |
+| GET | `/studio/venues/:id/layout` | organizer, admin | hierarchical query | `VenueLayout`, for the form preview and the approval queue |
+| GET | `/studio/events` | organizer, admin | `EVENTS` | query `q`, `status` (`DRAFT`, `PENDING`, `PUBLISHED`, `COMPLETED`, or `REJECTED` = a draft with a reject reason) → `{ items: StudioEvent[] }` |
+| GET | `/studio/events/:id` | owner, admin | | `StudioEvent` |
+| POST | `/studio/events` | organizer, admin | INSERT `EVENTS`, `TICKET_TIERS` (and `VENUES → ZONES → SEATS` for a custom venue) | body `EventFormBody` (below) → `StudioEvent` (status `DRAFT`), 201. 422 `VALIDATION` with `field`: everything in the schema, plus a duplicate title for the same organizer (`title`), an unknown venue (`venue.venueId`), a custom layout outside 10–80,000 people (`venue`) or a tier of the venue without a price (`tiers`) |
+| PUT | `/studio/events/:id` | owner, admin | UPDATE | same body and rules. Once `PUBLISHED`, the venue and tier list are fixed (only prices change). `COMPLETED`/`CANCELLED` → 422 `EVENT_LOCKED` |
+| POST | `/studio/events/:id/submit` | owner, admin | | `DRAFT` → `PENDING` (clears the reject reason). Not a draft → 409 `BAD_STATUS`; start in the past → 422 |
+| GET | `/studio/events/:id/bookings` | owner, admin | `BOOKINGS` ⨝ `BOOKING_ITEMS` | query `q, status, tier, page, pageSize (≤ 20000, the CSV export asks for all)` → `{ items: AttendeeRow[], total, page, pageSize, summary: { bookings, tickets, revenue, checkedIn } }`. One row per booking per tier: `{ ref, name, email, tierKey, tierName, qty, total, status, checkedIn, createdAt, synthetic }` (`synthetic` is mock-only) |
+| GET | `/gate/events` | staff, admin | published events from 12 h ago onwards | `{ items: [{ id, title, subtitle, category, startsAt, venueName, city, posterHue, tickets, checkedIn }] }` |
+| POST | `/gate/scan` | staff, admin | **`sp_check_in`** | body `{ ticketCode, eventId }`. `ticketCode` is a typed code (any case) or the QR payload `FRONTROW:1:<code>:<eventId>`. → `{ result, reason, ticket \| null, scannedAt, firstScannedAt }`. Unknown code, another event's ticket or a cancelled one → `REJECTED`; already used → `DUPLICATE` (with `firstScannedAt`); valid → marked `USED`, `ACCEPTED`. Every scan inserts a `CHECK_INS` row |
+| GET | `/gate/scans` | staff, admin | `CHECK_INS` | query `eventId` → last 20: `{ items: [{ id, ticketCode, result, reason, holderName, seat, tierKey, staffName, scannedAt }] }` |
+| GET | `/admin/stats` | admin | views | `{ usersByRole, disabledUsers, events: { draft, pending, published, completed }, ticketsSold30d, revenue30d, bookingsToday, checkInsToday, daily }` |
+| GET | `/admin/users` | admin | `USERS` | query `q`, `role` → `{ items: [{ id, fullName, email, role, status, bookings, events }] }` |
+| PATCH | `/admin/users/:id` | admin | UPDATE `USERS` | body `{ role?, status? }` → the user. Changing yourself → 422 `SELF_CHANGE`. Deactivating ends that user's sessions; a deactivated user gets 403 `ACCOUNT_DISABLED` at login |
+| GET | `/admin/events` | admin | `EVENTS` | query `status` (default `PENDING`) → `{ items: StudioEvent[] }` |
+| POST | `/admin/events/:id/approve` | admin | | `PENDING` → `PUBLISHED` (it appears in Discover). Not pending → 409 `BAD_STATUS`; sale window already closed → 422 `SALE_CLOSED` |
+| POST | `/admin/events/:id/reject` | admin | | body `{ reason }` (5–300 chars) → back to `DRAFT` with `rejectReason` |
+| GET | `/admin/audit` | admin | `AUDIT_LOG` | query `clientRequestId`, `action` (prefix, e.g. `BOOKING`, `CHECK_IN`), `q`, `limit` (≤ 200) → `{ items: AuditRow[] }`, newest first |
+
+`StudioEvent` is `Event` plus `{ description, endsAt, saleStart, saleEnd, maxPerOrder, posterUrl, rejectReason, createdAt, organizerId, organizerName, ticketsSold, revenue, checkedIn, venueLocked }`.
+
+`EventFormBody` (`frontend/src/api/schemas.ts`, the same zod schema the form uses):
+```json
+{
+  "title": "3–80", "subtitle": "3–100", "description": "20–2000", "category": "concert",
+  "startsAt": "ISO, in the future", "endsAt": "ISO, after startsAt",
+  "saleStart": "ISO", "saleEnd": "ISO, after saleStart and not after startsAt",
+  "maxPerOrder": 6, "posterHue": 210, "posterUrl": "data:image/… (≤ 1 MB) or null",
+  "venue": { "mode": "existing", "venueId": 3 },
+  "tiers": [{ "tierKey": "vip", "name": "Orchestra", "price": 600000 }]
+}
+```
+A custom venue is `{ "mode": "custom", "kind": "stadium", "name": "…", "city": "…", "params": { … generator parameters … } }`; the server clamps the parameters to the ranges in `features/venue/params/fields.ts` and generates the zones and seats.
+
+`POST /holds` also enforces the event's `maxPerOrder` (422 `MAX_PER_ORDER`) and its sale window (422 `SALE_NOT_OPEN` / `SALE_CLOSED`), which is what `trg_bookings_bi` does.
 
 ### Booking request (`POST /bookings`)
 
@@ -129,7 +159,7 @@ Base URL `/api`. JSON only. Auth via an httpOnly cookie or a Bearer token (backe
 - The id is also sent as the `Idempotency-Key` header.
 - `request_hash` covers `eventId, holdId, attendee, promoCode`, not the payment token (a retry may come from a different card, but it's the same order).
 - `paymentToken` stands in for a payment gateway: `tok_ok` pays, `tok_decline` fails (402, nothing kept), `tok_timeout` books normally but the mock holds the answer back for 15 s so the client gives up and retries (the retry gets the saved booking).
-- Audit actions the mock writes: `HOLD_CREATED`, `HOLD_RELEASED`, `HOLD_EXPIRED`, `BOOKING_CONFIRMED`, `IDEMPOTENT_REPLAY`, `IDEMPOTENCY_CONFLICT`, `BOOKING_FAILED`, `BOOKING_CANCELLED`. Only `BOOKING_CONFIRMED` counts as a success row.
+- Audit actions the mock writes: `HOLD_CREATED`, `HOLD_RELEASED`, `HOLD_EXPIRED`, `BOOKING_CONFIRMED`, `IDEMPOTENT_REPLAY`, `IDEMPOTENCY_CONFLICT`, `BOOKING_FAILED`, `BOOKING_CANCELLED`, plus `EVENT_CREATED`, `EVENT_UPDATED`, `EVENT_SUBMITTED`, `EVENT_APPROVED`, `EVENT_REJECTED`, `CHECK_IN_ACCEPTED`, `CHECK_IN_DUPLICATE`, `CHECK_IN_REJECTED` and `USER_UPDATED`. Only `BOOKING_CONFIRMED` counts as a booking success row.
 
 Response shapes (`frontend/src/api/schemas.ts` is the source of truth):
 - `Hold`: `{ holdId, requestId, eventId, status, holdUntil, serverNow, items: HoldItem[], subtotal, event: EventSummary }`. `serverNow` lets the client correct the countdown for clock drift.
