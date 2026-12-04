@@ -303,10 +303,10 @@ Build:
 - `.env.example` (`VITE_API_URL`, `VITE_USE_MOCKS`).
 
 Done when:
-- [ ] `npm run dev` shows the shell in dark and light, and both look finished.
-- [ ] Logging in as each role lands on the right home. Visiting another role's route shows 403.
-- [ ] Bad login shows a field error; a server error shows a toast.
-- [ ] Motion off and reduced-motion both work.
+- [x] `npm run dev` shows the shell in dark and light, and both look finished.
+- [x] Logging in as each role lands on the right home. Visiting another role's route shows 403.
+- [x] Bad login shows a field error; a server error shows a toast.
+- [x] Motion off and reduced-motion both work.
 
 Size: one session.
 

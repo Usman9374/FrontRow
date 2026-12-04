@@ -9,5 +9,38 @@ The app is React on the frontend, with Oracle (PL/SQL) and MongoDB behind a back
 - [Research](docs/RESEARCH.md): what we learned from five open-source ticketing projects
 - [Backend handoff](docs/ORACLE_HANDOFF.md): draft Oracle tables, PL/SQL and API contract
 
+## Run it
+
+Needs Node 22+ (built on Node 26).
+
+```bash
+cd frontend
+cp .env.example .env.local   # optional: defaults already use the mock API
+npm install
+npm run dev                  # http://localhost:5173
+```
+
+Other scripts: `npm run build`, `npm run lint`, `npm run format`.
+
+### Environment (`frontend/.env.example`)
+| Variable | Meaning |
+|---|---|
+| `VITE_USE_MOCKS` | `true` (default): Mock Service Worker answers `/api/*` in the browser. `false`: requests go to `VITE_API_URL`. |
+| `VITE_API_URL` | The real backend's base URL, e.g. `http://localhost:4000/api`. |
+
+No secrets ever go in the frontend env: only public `VITE_` URLs.
+
+### Demo accounts (mock API only)
+All use the password `frontrow123`. The login page has one-click chips for each.
+
+| Role | Email | Lands on |
+|---|---|---|
+| Customer | `customer@frontrow.test` | `/events` |
+| Organizer | `organizer@frontrow.test` | `/studio` |
+| Gate staff | `staff@frontrow.test` | `/gate` |
+| Admin | `admin@frontrow.test` | `/admin` |
+
+Typing `servererror` as the password simulates a 500 (shown as a toast). `disabled@frontrow.test` is a disabled account. `/dev/ui` shows every core component.
+
 ## Status
-Planning done. The frontend build starts with phase 1. Setup and run steps will be added here as the code lands.
+Phase 1 (foundation and design system) is done: tokens and both themes, motion primitives with a Motion off switch, core components, app shell, MSW mock API, login/register and role guards. Next: phase 2, the venue engine.
