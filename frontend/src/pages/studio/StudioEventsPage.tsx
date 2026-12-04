@@ -86,7 +86,7 @@ export function StudioEventsPage() {
       header: 'Sold',
       align: 'right',
       cell: (e) => (
-        <span className="mono">
+        <span className="mono whitespace-nowrap">
           {e.ticketsSold.toLocaleString('en-PK')}
           <span className="text-ink-dim"> / {e.capacity.toLocaleString('en-PK')}</span>
         </span>

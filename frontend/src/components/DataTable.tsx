@@ -46,7 +46,7 @@ export function DataTable<T>({
 
   return (
     <div className={cn('overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface', className)}>
-      <table className="hidden w-full text-sm md:table">
+      <table className="hidden w-full text-sm lg:table">
         <thead className="sticky top-0 z-10 bg-surface-2/95 backdrop-blur">
           <tr>
             {columns.map((c) => (
@@ -68,7 +68,7 @@ export function DataTable<T>({
           {rows?.map((r) => (
             <tr key={rowKey(r)} className="transition-colors hover:bg-surface-2/60">
               {columns.map((c) => (
-                <td key={c.key} className={cn('px-4 py-3 align-middle', c.align === 'right' && 'text-right', c.className)}>
+                <td key={c.key} className={cn('px-4 py-3 align-middle', c.align === 'right' && 'text-right whitespace-nowrap', c.className)}>
                   {c.cell(r)}
                 </td>
               ))}
@@ -77,7 +77,7 @@ export function DataTable<T>({
         </tbody>
       </table>
 
-      <ul className={cn('divide-y divide-line md:hidden', loading && 'opacity-60')}>
+      <ul className={cn('divide-y divide-line lg:hidden', loading && 'opacity-60')}>
         {rows?.map((r) => (
           <li key={rowKey(r)} className="space-y-1.5 p-4 text-sm">
             {columns

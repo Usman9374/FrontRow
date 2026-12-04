@@ -217,6 +217,7 @@ export const studioHandlers = [
             return apiError(422, 'VALIDATION', `That layout holds ${row.capacity.toLocaleString()} people; keep it between 10 and 80,000.`, 'venue')
           }
           studio.venues.push(v)
+          venueId = v.id
         }
       }
       const venue = db.venues.find((v) => v.id === venueId)!
