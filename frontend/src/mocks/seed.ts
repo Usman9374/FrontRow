@@ -2,6 +2,8 @@
 // All demo accounts share DEMO_PASSWORD so they can be typed in a viva.
 
 import type { Category, Event, Role, Tier } from '@/api/schemas'
+import { DEFAULT_PARAMS, generateLayout, layoutStats } from '@/features/venue/generators'
+import type { VenueLayout } from '@/features/venue/types'
 
 import { DEMO_PASSWORD } from './demo'
 export { DEMO_PASSWORD }
@@ -66,20 +68,27 @@ export interface DbVenue {
   capacity: number
 }
 
-/** Layouts arrive in phase 2 (venue generators); these are the stubs events point at. */
-export const seedVenues: DbVenue[] = [
-  { id: 1, name: 'Gaddafi Stadium', kind: 'stadium', city: 'Lahore', capacity: 27000 },
-  { id: 2, name: 'Expo Arena', kind: 'arena', city: 'Karachi', capacity: 9000 },
-  { id: 3, name: 'Alhamra Hall I', kind: 'theatre', city: 'Lahore', capacity: 1100 },
-  { id: 4, name: 'Lake View Grounds', kind: 'ground', city: 'Islamabad', capacity: 15000 },
-  {
-    id: 5,
-    name: 'Main Auditorium, University Campus',
-    kind: 'hall',
-    city: 'Rawalpindi',
-    capacity: 650,
-  },
+const venueDefs: Omit<DbVenue, 'capacity'>[] = [
+  { id: 1, name: 'Gaddafi Stadium', kind: 'stadium', city: 'Lahore' },
+  { id: 2, name: 'Expo Arena', kind: 'arena', city: 'Karachi' },
+  { id: 3, name: 'Alhamra Hall I', kind: 'theatre', city: 'Lahore' },
+  { id: 4, name: 'Lake View Grounds', kind: 'ground', city: 'Islamabad' },
+  { id: 5, name: 'Main Auditorium, University Campus', kind: 'hall', city: 'Rawalpindi' },
 ]
+
+/** One generated layout per venue (the cricket stadium is ~26k seats, 8 stands, 2 tiers). */
+export const venueLayouts: Record<number, VenueLayout> = Object.fromEntries(
+  venueDefs.map((v) => [
+    v.id,
+    generateLayout(v.kind, DEFAULT_PARAMS[v.kind], { id: `venue-${v.id}`, name: v.name }),
+  ]),
+)
+
+/** Capacity comes from the generated layout, so every number in the app agrees. */
+export const seedVenues: DbVenue[] = venueDefs.map((v) => ({
+  ...v,
+  capacity: layoutStats(venueLayouts[v.id]).capacity,
+}))
 
 const rs = (rupees: number) => rupees * 100
 
@@ -169,7 +178,13 @@ function startsAt(daysAhead: number, hour: number) {
   return d.toISOString()
 }
 
-export function buildSeedEvents(): (Event & { organizerId: number })[] {
+export type DbEvent = Event & {
+  organizerId: number
+  /** Target share sold, used to fill the seat map when the event is first opened. */
+  soldPct: number
+}
+
+export function buildSeedEvents(): DbEvent[] {
   return eventSeeds.map(([title, subtitle, category, venueId, days, hour, soldPct], i) => {
     const venue = seedVenues.find((v) => v.id === venueId)!
     const tiers = tierSets[venue.kind]
@@ -192,6 +207,7 @@ export function buildSeedEvents(): (Event & { organizerId: number })[] {
       priceTo: Math.max(...prices),
       capacity: venue.capacity,
       seatsLeft: Math.round(venue.capacity * (1 - soldPct)),
+      soldPct,
     }
   })
 }

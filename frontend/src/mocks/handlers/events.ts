@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { db } from '../db'
 import { apiError, latency } from '../http'
 
-const publicEvent = ({ organizerId: _o, ...e }: (typeof db.events)[number]) => e
+const publicEvent = ({ organizerId: _o, soldPct: _s, ...e }: (typeof db.events)[number]) => e
 
 export const eventHandlers = [
   // Mirrors view v_event_listing: only published events, basic filters, paging.
