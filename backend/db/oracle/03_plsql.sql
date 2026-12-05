@@ -1,0 +1,1078 @@
+-- ============================================================================
+-- FrontRow Oracle PL/SQL: Functions, Triggers, Procedures & Scheduler Job
+-- ============================================================================
+
+-- 1. Function: fn_apply_promo
+-- Validates promo code against event, date window, and usage limit; returns discount in paisa.
+CREATE OR REPLACE FUNCTION fn_apply_promo (
+  p_code     IN VARCHAR2,
+  p_event_id IN NUMBER,
+  p_subtotal IN NUMBER
+) RETURN NUMBER IS
+  v_promo promo_codes%ROWTYPE;
+BEGIN
+  IF p_code IS NULL OR TRIM(p_code) IS NULL THEN
+    RETURN 0;
+  END IF;
+
+  BEGIN
+    SELECT *
+      INTO v_promo
+      FROM promo_codes
+     WHERE UPPER(code) = UPPER(TRIM(p_code));
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(-20020, 'That promo code does not exist.');
+  END;
+
+  IF v_promo.event_id IS NOT NULL AND v_promo.event_id <> p_event_id THEN
+    RAISE_APPLICATION_ERROR(-20020, 'That code is not valid for this event.');
+  END IF;
+
+  IF SYSTIMESTAMP < v_promo.valid_from OR SYSTIMESTAMP > v_promo.valid_to THEN
+    RAISE_APPLICATION_ERROR(-20020, 'That promo code has expired.');
+  END IF;
+
+  IF v_promo.used_count >= v_promo.usage_limit THEN
+    RAISE_APPLICATION_ERROR(-20020, 'That promo code has been used up.');
+  END IF;
+
+  IF v_promo.kind = 'PERCENT' THEN
+    RETURN FLOOR((p_subtotal * v_promo.amount) / 100);
+  ELSE
+    RETURN LEAST(v_promo.amount, p_subtotal);
+  END IF;
+END fn_apply_promo;
+/
+
+-- 2. Function: fn_occupancy_pct
+-- Sold confirmed tickets divided by venue capacity * 100, rounded to 1 decimal place.
+CREATE OR REPLACE FUNCTION fn_occupancy_pct (
+  p_event_id IN NUMBER
+) RETURN NUMBER IS
+  v_sold NUMBER := 0;
+  v_cap  NUMBER := 0;
+BEGIN
+  SELECT NVL(SUM(bi.qty), 0)
+    INTO v_sold
+    FROM bookings b
+    JOIN booking_items bi ON bi.booking_id = b.booking_id
+   WHERE b.event_id = p_event_id
+     AND b.status = 'CONFIRMED';
+
+  SELECT NVL(SUM(z.capacity), 0)
+    INTO v_cap
+    FROM events e
+    JOIN zones z ON z.venue_id = e.venue_id
+   WHERE e.event_id = p_event_id;
+
+  IF v_cap <= 0 THEN
+    RETURN 0;
+  END IF;
+
+  RETURN ROUND((v_sold / v_cap) * 100, 1);
+END fn_occupancy_pct;
+/
+
+-- 3. Trigger: trg_bookings_bi (BEFORE INSERT on BOOKINGS)
+-- Rejects bookings for non-PUBLISHED events or outside the event's sale window.
+CREATE OR REPLACE TRIGGER trg_bookings_bi
+BEFORE INSERT ON bookings
+FOR EACH ROW
+DECLARE
+  v_status     events.status%TYPE;
+  v_sale_start events.sale_start%TYPE;
+  v_sale_end   events.sale_end%TYPE;
+  v_ts         TIMESTAMP WITH TIME ZONE := NVL(:NEW.created_at, SYSTIMESTAMP);
+BEGIN
+  SELECT status, sale_start, sale_end
+    INTO v_status, v_sale_start, v_sale_end
+    FROM events
+   WHERE event_id = :NEW.event_id;
+
+  IF v_status <> 'PUBLISHED' THEN
+    RAISE_APPLICATION_ERROR(-20030, 'Bookings are only allowed for published events.');
+  END IF;
+
+  IF v_ts < v_sale_start THEN
+    RAISE_APPLICATION_ERROR(-20031, 'Tickets for this event are not on sale yet.');
+  END IF;
+
+  IF v_ts > v_sale_end THEN
+    RAISE_APPLICATION_ERROR(-20032, 'Sales for this event have closed.');
+  END IF;
+END trg_bookings_bi;
+/
+
+-- 4. Trigger: trg_bookings_au_audit (AFTER UPDATE OF status on BOOKINGS)
+-- Automatically logs BOOKING_CANCELLED to AUDIT_LOG when a booking transitions to CANCELLED.
+CREATE OR REPLACE TRIGGER trg_bookings_au_audit
+AFTER UPDATE OF status ON bookings
+FOR EACH ROW
+WHEN (OLD.status <> 'CANCELLED' AND NEW.status = 'CANCELLED')
+DECLARE
+  v_actor_name users.full_name%TYPE;
+BEGIN
+  BEGIN
+    SELECT full_name INTO v_actor_name FROM users WHERE user_id = :NEW.user_id;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      v_actor_name := 'customer';
+  END;
+
+  INSERT INTO audit_log (
+    actor_id, actor_name, action, entity, entity_id, client_request_id, details
+  ) VALUES (
+    :NEW.user_id,
+    v_actor_name,
+    'BOOKING_CANCELLED',
+    'BOOKING',
+    TO_CHAR(:NEW.booking_id),
+    :NEW.client_request_id,
+    :NEW.ref || ': seats released'
+  );
+END trg_bookings_au_audit;
+/
+
+-- 5. Procedure: sp_release_expired_holds (Explicit Cursor + Autonomous Transaction)
+-- Loops over ACTIVE holds past hold_until, marks them EXPIRED, frees seats, bumps version,
+-- and writes HOLD_EXPIRED audit rows as 'system'.
+CREATE OR REPLACE PROCEDURE sp_release_expired_holds (
+  p_event_id IN NUMBER DEFAULT NULL
+) IS
+  PRAGMA AUTONOMOUS_TRANSACTION;
+
+  CURSOR c_expired IS
+    SELECT hold_id, event_id
+      FROM holds
+     WHERE status = 'ACTIVE'
+       AND hold_until <= SYSTIMESTAMP
+       AND (p_event_id IS NULL OR event_id = p_event_id)
+     FOR UPDATE SKIP LOCKED;
+
+  v_ver   NUMBER;
+  v_lines NUMBER;
+BEGIN
+  FOR r IN c_expired LOOP
+    UPDATE holds
+       SET status = 'EXPIRED'
+     WHERE hold_id = r.hold_id;
+
+    UPDATE events
+       SET seat_version = seat_version + 1
+     WHERE event_id = r.event_id
+     RETURNING seat_version INTO v_ver;
+
+    INSERT INTO seat_changes (event_id, version, seat_ext_id, status)
+    SELECT es.event_id, v_ver, s.ext_id, 'available'
+      FROM event_seats es
+      JOIN seats s ON s.seat_id = es.seat_id
+     WHERE es.hold_id = r.hold_id
+       AND es.status = 'held';
+
+    UPDATE event_seats
+       SET status = 'available',
+           hold_id = NULL,
+           hold_until = NULL,
+           version = v_ver
+     WHERE hold_id = r.hold_id
+       AND status = 'held';
+
+    SELECT COUNT(*) INTO v_lines FROM hold_items WHERE hold_id = r.hold_id;
+
+    INSERT INTO audit_log (
+      actor_id, actor_name, action, entity, entity_id, client_request_id, details
+    ) VALUES (
+      NULL,
+      'system',
+      'HOLD_EXPIRED',
+      'HOLD',
+      r.hold_id,
+      NULL,
+      TO_CHAR(v_lines) || ' line(s) released'
+    );
+  END LOOP;
+
+  COMMIT;
+EXCEPTION
+  WHEN OTHERS THEN
+    ROLLBACK;
+    RAISE;
+END sp_release_expired_holds;
+/
+
+-- 6. Procedure: sp_hold_seats
+-- Atomically locks seats with FOR UPDATE NOWAIT (mapping ORA-00054 to -20001 SEAT_TAKEN),
+-- checks standing capacity, creates HOLDS + HOLD_ITEMS, bumps seat_version, logs HOLD_CREATED.
+CREATE OR REPLACE PROCEDURE sp_hold_seats (
+  p_event_id      IN  NUMBER,
+  p_user_id       IN  NUMBER,
+  p_request_id    IN  VARCHAR2,
+  p_seat_ids_json IN  CLOB,
+  p_standing_json IN  CLOB,
+  o_hold_id       OUT VARCHAR2,
+  o_replayed      OUT NUMBER
+) IS
+  e_resource_busy EXCEPTION;
+  PRAGMA EXCEPTION_INIT(e_resource_busy, -54);
+
+  v_existing_id     holds.hold_id%TYPE;
+  v_existing_status holds.status%TYPE;
+  v_existing_until  holds.hold_until%TYPE;
+
+  v_ev_status   events.status%TYPE;
+  v_sale_start  events.sale_start%TYPE;
+  v_sale_end    events.sale_end%TYPE;
+  v_starts_at   events.starts_at%TYPE;
+  v_max_order   events.max_per_order%TYPE;
+  v_venue_id    events.venue_id%TYPE;
+
+  v_seat_count    NUMBER := 0;
+  v_standing_qty  NUMBER := 0;
+  v_total_qty     NUMBER := 0;
+  v_limit         NUMBER := 6;
+  v_zone_count    NUMBER := 0;
+  v_found_seats   NUMBER := 0;
+  v_taken_labels  VARCHAR2(4000);
+  v_subtotal      NUMBER := 0;
+  v_new_ver       NUMBER;
+  v_hold_until    TIMESTAMP WITH TIME ZONE;
+  v_hold_id       VARCHAR2(24);
+  v_details_items VARCHAR2(400) := '';
+  v_user_name     users.full_name%TYPE;
+BEGIN
+  -- Expire overdue holds for this event first
+  sp_release_expired_holds(p_event_id);
+
+  -- 1) Idempotent hold retry by (user_id, request_id)
+  BEGIN
+    SELECT hold_id, status, hold_until
+      INTO v_existing_id, v_existing_status, v_existing_until
+      FROM holds
+     WHERE user_id = p_user_id
+       AND request_id = p_request_id;
+
+    IF v_existing_status = 'ACTIVE' AND v_existing_until > SYSTIMESTAMP THEN
+      o_hold_id := v_existing_id;
+      o_replayed := 1;
+      RETURN;
+    ELSE
+      RAISE_APPLICATION_ERROR(-20003, 'That hold has ended. Pick your seats again.');
+    END IF;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      NULL;
+  END;
+
+  -- 2) Verify event exists, is PUBLISHED, and is inside the sale window
+  BEGIN
+    SELECT status, sale_start, sale_end, starts_at, max_per_order, venue_id
+      INTO v_ev_status, v_sale_start, v_sale_end, v_starts_at, v_max_order, v_venue_id
+      FROM events
+     WHERE event_id = p_event_id;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(-20014, 'That event is not on sale.');
+  END;
+
+  IF v_ev_status <> 'PUBLISHED' THEN
+    RAISE_APPLICATION_ERROR(-20014, 'That event is not on sale.');
+  END IF;
+
+  IF SYSTIMESTAMP < v_sale_start THEN
+    RAISE_APPLICATION_ERROR(-20015, 'Tickets for this event are not on sale yet.');
+  END IF;
+
+  IF SYSTIMESTAMP > v_sale_end OR v_starts_at < SYSTIMESTAMP THEN
+    RAISE_APPLICATION_ERROR(-20016, 'Sales for this event have closed.');
+  END IF;
+
+  SELECT COUNT(*) INTO v_zone_count FROM zones WHERE venue_id = v_venue_id;
+  IF v_zone_count = 0 THEN
+    RAISE_APPLICATION_ERROR(-20017, 'This venue has no seat map yet.');
+  END IF;
+
+  -- Count requested seats & standing qty
+  SELECT COUNT(*)
+    INTO v_seat_count
+    FROM JSON_TABLE(NVL(p_seat_ids_json, '[]'), '$[*]' COLUMNS (seat_ext_id VARCHAR2(80) PATH '$'));
+
+  SELECT NVL(SUM(qty), 0)
+    INTO v_standing_qty
+    FROM JSON_TABLE(
+      NVL(p_standing_json, '[]'),
+      '$[*]'
+      COLUMNS (
+        zone_ext_id VARCHAR2(64) PATH '$.zoneId',
+        qty         NUMBER       PATH '$.qty'
+      )
+    );
+
+  v_total_qty := v_seat_count + v_standing_qty;
+  IF v_total_qty = 0 THEN
+    RAISE_APPLICATION_ERROR(-20018, 'Pick at least one seat.');
+  END IF;
+
+  v_limit := LEAST(6, v_max_order);
+  IF v_total_qty > v_limit THEN
+    RAISE_APPLICATION_ERROR(-20019, 'You can book up to ' || v_limit || ' tickets per order for this event.');
+  END IF;
+
+  -- Check duplicate seatIds in input
+  DECLARE
+    v_distinct_seats NUMBER;
+  BEGIN
+    SELECT COUNT(DISTINCT seat_ext_id)
+      INTO v_distinct_seats
+      FROM JSON_TABLE(NVL(p_seat_ids_json, '[]'), '$[*]' COLUMNS (seat_ext_id VARCHAR2(80) PATH '$'));
+    IF v_distinct_seats <> v_seat_count THEN
+      RAISE_APPLICATION_ERROR(-20021, 'The same seat is listed twice.');
+    END IF;
+  END;
+
+  -- 3) Seated selection: verify all exist, then lock EVENT_SEATS FOR UPDATE NOWAIT
+  IF v_seat_count > 0 THEN
+    SELECT COUNT(*)
+      INTO v_found_seats
+      FROM seats s
+      JOIN zones z ON z.zone_id = s.zone_id
+     WHERE z.venue_id = v_venue_id
+       AND s.ext_id IN (
+         SELECT seat_ext_id
+           FROM JSON_TABLE(p_seat_ids_json, '$[*]' COLUMNS (seat_ext_id VARCHAR2(80) PATH '$'))
+       );
+
+    IF v_found_seats <> v_seat_count THEN
+      DECLARE
+        v_missing_id VARCHAR2(80);
+      BEGIN
+        SELECT jt.seat_ext_id
+          INTO v_missing_id
+          FROM JSON_TABLE(p_seat_ids_json, '$[*]' COLUMNS (seat_ext_id VARCHAR2(80) PATH '$')) jt
+         WHERE NOT EXISTS (
+           SELECT 1
+             FROM seats s
+             JOIN zones z ON z.zone_id = s.zone_id
+            WHERE z.venue_id = v_venue_id
+              AND s.ext_id = jt.seat_ext_id
+         )
+           AND ROWNUM = 1;
+        RAISE_APPLICATION_ERROR(-20022, 'Seat ' || v_missing_id || ' does not exist.');
+      END;
+    END IF;
+
+    BEGIN
+      DECLARE
+        CURSOR c_lock_seats IS
+          SELECT es.seat_id, es.status, s.seat_label
+            FROM event_seats es
+            JOIN seats s ON s.seat_id = es.seat_id
+            JOIN zones z ON z.zone_id = s.zone_id
+           WHERE es.event_id = p_event_id
+             AND z.venue_id = v_venue_id
+             AND s.ext_id IN (
+               SELECT seat_ext_id
+                 FROM JSON_TABLE(p_seat_ids_json, '$[*]' COLUMNS (seat_ext_id VARCHAR2(80) PATH '$'))
+             )
+           ORDER BY es.seat_id
+             FOR UPDATE OF es.status NOWAIT;
+      BEGIN
+        v_taken_labels := NULL;
+        FOR r IN c_lock_seats LOOP
+          IF r.status <> 'available' THEN
+            IF v_taken_labels IS NULL THEN
+              v_taken_labels := r.seat_label;
+            ELSIF LENGTH(v_taken_labels) < 3500 THEN
+              v_taken_labels := v_taken_labels || ', ' || r.seat_label;
+            END IF;
+          END IF;
+        END LOOP;
+      END;
+    EXCEPTION
+      WHEN e_resource_busy THEN
+        RAISE_APPLICATION_ERROR(-20001, 'Selected seat was just taken by someone else.');
+    END;
+
+    IF v_taken_labels IS NOT NULL THEN
+      IF INSTR(v_taken_labels, ',') > 0 THEN
+        RAISE_APPLICATION_ERROR(-20001, 'Seats ' || v_taken_labels || ' were just taken by someone else.');
+      ELSE
+        RAISE_APPLICATION_ERROR(-20001, 'Seat ' || v_taken_labels || ' was just taken by someone else.');
+      END IF;
+    END IF;
+  END IF;
+
+  -- 4) Standing selection: validate zones & lock zone rows to serialize capacity check
+  IF v_standing_qty > 0 THEN
+    FOR r_st IN (
+      SELECT jt.zone_ext_id, jt.qty
+        FROM JSON_TABLE(
+          p_standing_json,
+          '$[*]'
+          COLUMNS (
+            zone_ext_id VARCHAR2(64) PATH '$.zoneId',
+            qty         NUMBER       PATH '$.qty'
+          )
+        ) jt
+       ORDER BY jt.zone_ext_id
+    ) LOOP
+      DECLARE
+        v_z_id      zones.zone_id%TYPE;
+        v_z_name    zones.name%TYPE;
+        v_z_cap     zones.capacity%TYPE;
+        v_z_stand   zones.is_standing%TYPE;
+        v_z_tier    zones.tier%TYPE;
+        v_tier_id   ticket_tiers.tier_id%TYPE;
+        v_booked    NUMBER := 0;
+        v_held      NUMBER := 0;
+        v_left      NUMBER := 0;
+      BEGIN
+        BEGIN
+          SELECT zone_id, name, capacity, is_standing, tier
+            INTO v_z_id, v_z_name, v_z_cap, v_z_stand, v_z_tier
+            FROM zones
+           WHERE venue_id = v_venue_id
+             AND ext_id = r_st.zone_ext_id
+             FOR UPDATE;
+        EXCEPTION
+          WHEN NO_DATA_FOUND THEN
+            RAISE_APPLICATION_ERROR(-20023, 'That standing area does not exist.');
+        END;
+
+        IF v_z_stand <> 'Y' THEN
+          RAISE_APPLICATION_ERROR(-20023, 'That standing area does not exist.');
+        END IF;
+
+        SELECT tier_id INTO v_tier_id FROM ticket_tiers WHERE event_id = p_event_id AND tier_key = v_z_tier;
+
+        SELECT NVL(SUM(bi.qty), 0)
+          INTO v_booked
+          FROM bookings b
+          JOIN booking_items bi ON bi.booking_id = b.booking_id
+         WHERE b.event_id = p_event_id
+           AND b.status = 'CONFIRMED'
+           AND bi.zone_id = v_z_id
+           AND bi.seat_id IS NULL;
+
+        SELECT NVL(SUM(hi.qty), 0)
+          INTO v_held
+          FROM holds h
+          JOIN hold_items hi ON hi.hold_id = h.hold_id
+         WHERE h.event_id = p_event_id
+           AND h.status = 'ACTIVE'
+           AND h.hold_until > SYSTIMESTAMP
+           AND hi.zone_id = v_z_id
+           AND hi.seat_id IS NULL;
+
+        v_left := GREATEST(0, v_z_cap - v_booked - v_held);
+        IF v_left < r_st.qty THEN
+          IF v_left = 0 THEN
+            RAISE_APPLICATION_ERROR(-20001, v_z_name || ' just sold out.');
+          ELSIF v_left = 1 THEN
+            RAISE_APPLICATION_ERROR(-20001, 'Only 1 place left in ' || v_z_name || '.');
+          ELSE
+            RAISE_APPLICATION_ERROR(-20001, 'Only ' || v_left || ' places left in ' || v_z_name || '.');
+          END IF;
+        END IF;
+      END;
+    END LOOP;
+  END IF;
+
+  -- 5) All checks passed: allocate hold ID, update seats, insert HOLDS + HOLD_ITEMS
+  v_hold_id := 'H-' || UPPER(SUBSTR(RAWTOHEX(SYS_GUID()), 1, 8));
+  v_hold_until := SYSTIMESTAMP + NUMTODSINTERVAL(10, 'MINUTE');
+
+  UPDATE events
+     SET seat_version = seat_version + 1
+   WHERE event_id = p_event_id
+   RETURNING seat_version INTO v_new_ver;
+
+  INSERT INTO holds (hold_id, request_id, user_id, event_id, status, hold_until, subtotal)
+  VALUES (v_hold_id, p_request_id, p_user_id, p_event_id, 'ACTIVE', v_hold_until, 0);
+
+  -- Insert seated HOLD_ITEMS & mark EVENT_SEATS as held
+  IF v_seat_count > 0 THEN
+    FOR r_s IN (
+      SELECT s.seat_id, s.ext_id, s.seat_label, z.zone_id, tt.tier_id, tt.price
+        FROM JSON_TABLE(p_seat_ids_json, '$[*]' COLUMNS (ord FOR ORDINALITY, seat_ext_id VARCHAR2(80) PATH '$')) jt
+        JOIN seats s ON s.ext_id = jt.seat_ext_id
+        JOIN zones z ON z.zone_id = s.zone_id AND z.venue_id = v_venue_id
+        JOIN ticket_tiers tt ON tt.event_id = p_event_id AND tt.tier_key = z.tier
+       ORDER BY jt.ord
+    ) LOOP
+      INSERT INTO hold_items (hold_id, seat_id, zone_id, tier_id, qty, unit_price)
+      VALUES (v_hold_id, r_s.seat_id, r_s.zone_id, r_s.tier_id, 1, r_s.price);
+
+      UPDATE event_seats
+         SET status = 'held',
+             hold_id = v_hold_id,
+             hold_until = v_hold_until,
+             version = v_new_ver
+       WHERE event_id = p_event_id
+         AND seat_id = r_s.seat_id;
+
+      INSERT INTO seat_changes (event_id, version, seat_ext_id, status)
+      VALUES (p_event_id, v_new_ver, r_s.ext_id, 'held');
+
+      v_subtotal := v_subtotal + r_s.price;
+      IF LENGTH(v_details_items) = 0 THEN
+        v_details_items := r_s.seat_label;
+      ELSIF LENGTH(v_details_items) < 300 THEN
+        v_details_items := v_details_items || ', ' || r_s.seat_label;
+      END IF;
+    END LOOP;
+  END IF;
+
+  -- Insert standing HOLD_ITEMS
+  IF v_standing_qty > 0 THEN
+    FOR r_st IN (
+      SELECT z.zone_id, z.name AS zone_name, tt.tier_id, tt.price, jt.qty
+        FROM JSON_TABLE(
+          p_standing_json,
+          '$[*]'
+          COLUMNS (
+            ord         FOR ORDINALITY,
+            zone_ext_id VARCHAR2(64) PATH '$.zoneId',
+            qty         NUMBER       PATH '$.qty'
+          )
+        ) jt
+        JOIN zones z ON z.venue_id = v_venue_id AND z.ext_id = jt.zone_ext_id
+        JOIN ticket_tiers tt ON tt.event_id = p_event_id AND tt.tier_key = z.tier
+       ORDER BY jt.ord
+    ) LOOP
+      INSERT INTO hold_items (hold_id, seat_id, zone_id, tier_id, qty, unit_price)
+      VALUES (v_hold_id, NULL, r_st.zone_id, r_st.tier_id, r_st.qty, r_st.price);
+
+      v_subtotal := v_subtotal + (r_st.price * r_st.qty);
+      DECLARE
+        v_lbl VARCHAR2(150) := TO_CHAR(r_st.qty) || 'x ' || r_st.zone_name;
+      BEGIN
+        IF LENGTH(v_details_items) = 0 THEN
+          v_details_items := v_lbl;
+        ELSIF LENGTH(v_details_items) < 300 THEN
+          v_details_items := v_details_items || ', ' || v_lbl;
+        END IF;
+      END;
+    END LOOP;
+  END IF;
+
+  UPDATE holds SET subtotal = v_subtotal WHERE hold_id = v_hold_id;
+
+  SELECT full_name INTO v_user_name FROM users WHERE user_id = p_user_id;
+
+  INSERT INTO audit_log (
+    actor_id, actor_name, action, entity, entity_id, client_request_id, details
+  ) VALUES (
+    p_user_id,
+    v_user_name,
+    'HOLD_CREATED',
+    'HOLD',
+    v_hold_id,
+    NULL,
+    SUBSTR(
+      v_details_items || ' until ' ||
+      TO_CHAR(CAST(v_hold_until AT TIME ZONE 'Asia/Karachi' AS DATE), 'FMHH:MI:SS AM'),
+      1, 500
+    )
+  );
+
+  COMMIT;
+  o_hold_id := v_hold_id;
+  o_replayed := 0;
+EXCEPTION
+  WHEN OTHERS THEN
+    ROLLBACK;
+    RAISE;
+END sp_hold_seats;
+/
+
+-- 7. Procedure: sp_book_seats
+-- The critical multi-table ACID + Idempotent booking transaction.
+CREATE OR REPLACE PROCEDURE sp_book_seats (
+  p_client_request_id IN  VARCHAR2,
+  p_request_hash      IN  VARCHAR2,
+  p_user_id           IN  NUMBER,
+  p_event_id          IN  NUMBER,
+  p_hold_id           IN  VARCHAR2,
+  p_attendee_name     IN  VARCHAR2,
+  p_attendee_email    IN  VARCHAR2,
+  p_attendee_phone    IN  VARCHAR2,
+  p_promo_code        IN  VARCHAR2,
+  o_booking_id        OUT NUMBER,
+  o_replayed          OUT NUMBER
+) IS
+  v_existing_id   bookings.booking_id%TYPE;
+  v_existing_hash bookings.request_hash%TYPE;
+  v_existing_user bookings.user_id%TYPE;
+  v_actor_name    users.full_name%TYPE;
+
+  v_hold          holds%ROWTYPE;
+  v_subtotal      NUMBER := 0;
+  v_discount      NUMBER := 0;
+  v_total         NUMBER := 0;
+  v_promo_id      promo_codes.promo_id%TYPE := NULL;
+  v_booking_id    bookings.booking_id%TYPE;
+  v_booking_ref   bookings.ref%TYPE;
+  v_item_id       booking_items.item_id%TYPE;
+  v_new_ver       NUMBER;
+  v_ticket_count  NUMBER := 0;
+  v_ticket_code   VARCHAR2(40);
+  v_attempts      NUMBER;
+
+  FUNCTION gen_ticket_code RETURN VARCHAR2 IS
+    c_alpha CONSTANT VARCHAR2(32) := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    v_raw   RAW(16) := SYS_GUID();
+    v_part  VARCHAR2(4) := '';
+    v_idx   NUMBER;
+    v_num   NUMBER;
+  BEGIN
+    FOR i IN 1..4 LOOP
+      v_idx := MOD(TO_NUMBER(SUBSTR(RAWTOHEX(v_raw), (i - 1) * 2 + 1, 2), 'XX'), 32) + 1;
+      v_part := v_part || SUBSTR(c_alpha, v_idx, 1);
+    END LOOP;
+    v_num := 10 + MOD(TO_NUMBER(SUBSTR(RAWTOHEX(v_raw), 9, 4), 'XXXX'), 90);
+    RETURN 'FR-' || v_part || '-' || TO_CHAR(v_num);
+  END gen_ticket_code;
+
+BEGIN
+  SELECT full_name INTO v_actor_name FROM users WHERE user_id = p_user_id;
+
+  -- 1) Idempotency check BEFORE anything else
+  BEGIN
+    SELECT booking_id, request_hash, user_id
+      INTO v_existing_id, v_existing_hash, v_existing_user
+      FROM bookings
+     WHERE client_request_id = p_client_request_id;
+
+    IF v_existing_hash = p_request_hash AND v_existing_user = p_user_id THEN
+      INSERT INTO audit_log (
+        actor_id, actor_name, action, entity, entity_id, client_request_id, details
+      ) VALUES (
+        p_user_id, v_actor_name, 'IDEMPOTENT_REPLAY', 'BOOKING', TO_CHAR(v_existing_id),
+        p_client_request_id, 'Same id, same body: returned the saved booking, nothing new written'
+      );
+      COMMIT;
+      o_booking_id := v_existing_id;
+      o_replayed := 1;
+      RETURN;
+    ELSE
+      INSERT INTO audit_log (
+        actor_id, actor_name, action, entity, entity_id, client_request_id, details
+      ) VALUES (
+        p_user_id, v_actor_name, 'IDEMPOTENCY_CONFLICT', 'BOOKING', TO_CHAR(v_existing_id),
+        p_client_request_id, 'Same id, different body: refused (ORA-20010)'
+      );
+      COMMIT;
+      RAISE_APPLICATION_ERROR(-20010, 'IDEMPOTENCY_CONFLICT');
+    END IF;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      NULL;
+  END;
+
+  SAVEPOINT sp_book_start;
+
+  -- Expire overdue holds first
+  sp_release_expired_holds(p_event_id);
+
+  -- 2) Lock and validate hold
+  BEGIN
+    SELECT * INTO v_hold FROM holds WHERE hold_id = p_hold_id FOR UPDATE;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(-20002, 'Your seat hold was not found. Pick your seats again.');
+  END;
+
+  IF v_hold.user_id <> p_user_id THEN
+    RAISE_APPLICATION_ERROR(-20002, 'Your seat hold was not found. Pick your seats again.');
+  END IF;
+
+  IF v_hold.event_id <> p_event_id THEN
+    RAISE_APPLICATION_ERROR(-20005, 'The hold is for a different event.');
+  END IF;
+
+  IF v_hold.status = 'CONVERTED' THEN
+    RAISE_APPLICATION_ERROR(-20006, 'These seats were already booked with another request.');
+  ELSIF v_hold.status <> 'ACTIVE' THEN
+    RAISE_APPLICATION_ERROR(-20003, 'Your 10-minute hold ran out and the seats were released.');
+  END IF;
+
+  -- Compute subtotal from HOLD_ITEMS (source of truth)
+  SELECT NVL(SUM(qty * unit_price), 0)
+    INTO v_subtotal
+    FROM hold_items
+   WHERE hold_id = p_hold_id;
+
+  -- 3) Promo code (fn_apply_promo raises -20020 on invalid)
+  IF p_promo_code IS NOT NULL AND TRIM(p_promo_code) IS NOT NULL THEN
+    BEGIN
+      SELECT promo_id
+        INTO v_promo_id
+        FROM promo_codes
+       WHERE UPPER(code) = UPPER(TRIM(p_promo_code))
+         FOR UPDATE;
+    EXCEPTION
+      WHEN NO_DATA_FOUND THEN
+        v_promo_id := NULL;
+    END;
+    v_discount := fn_apply_promo(p_promo_code, p_event_id, v_subtotal);
+  END IF;
+
+  v_total := GREATEST(0, v_subtotal - v_discount);
+
+  -- 4) Insert BOOKINGS (fires trg_bookings_bi)
+  INSERT INTO bookings (
+    ref, client_request_id, request_hash, user_id, event_id, hold_id,
+    status, attendee_name, attendee_email, attendee_phone,
+    subtotal, discount, total, promo_id
+  ) VALUES (
+    'BK-TEMP-' || SUBSTR(RAWTOHEX(SYS_GUID()), 1, 8),
+    p_client_request_id,
+    p_request_hash,
+    p_user_id,
+    p_event_id,
+    p_hold_id,
+    'CONFIRMED',
+    TRIM(p_attendee_name),
+    LOWER(TRIM(p_attendee_email)),
+    TRIM(p_attendee_phone),
+    v_subtotal,
+    v_discount,
+    v_total,
+    v_promo_id
+  ) RETURNING booking_id INTO v_booking_id;
+
+  v_booking_ref := 'BK-' || LPAD(TO_CHAR(v_booking_id), 6, '0');
+  UPDATE bookings SET ref = v_booking_ref WHERE booking_id = v_booking_id;
+
+  UPDATE events
+     SET seat_version = seat_version + 1
+   WHERE event_id = p_event_id
+   RETURNING seat_version INTO v_new_ver;
+
+  -- 5) Insert BOOKING_ITEMS, TICKETS, and mark EVENT_SEATS as sold
+  FOR r_it IN (
+    SELECT hi.hold_item_id, hi.seat_id, hi.zone_id, hi.tier_id, hi.qty, hi.unit_price, s.ext_id AS seat_ext_id
+      FROM hold_items hi
+      LEFT JOIN seats s ON s.seat_id = hi.seat_id
+     WHERE hi.hold_id = p_hold_id
+     ORDER BY hi.hold_item_id
+  ) LOOP
+    INSERT INTO booking_items (booking_id, seat_id, zone_id, tier_id, qty, unit_price)
+    VALUES (v_booking_id, r_it.seat_id, r_it.zone_id, r_it.tier_id, r_it.qty, r_it.unit_price)
+    RETURNING item_id INTO v_item_id;
+
+    FOR i IN 1..r_it.qty LOOP
+      v_attempts := 0;
+      LOOP
+        v_attempts := v_attempts + 1;
+        v_ticket_code := gen_ticket_code();
+        BEGIN
+          INSERT INTO tickets (
+            item_id, event_id, seat_id, zone_id, ticket_code, status, holder_name
+          ) VALUES (
+            v_item_id, p_event_id, r_it.seat_id, r_it.zone_id, v_ticket_code, 'VALID', TRIM(p_attendee_name)
+          );
+          EXIT;
+        EXCEPTION
+          WHEN DUP_VAL_ON_INDEX THEN
+            -- If collision is on ux_tickets_live_seat (double sale!), re-raise immediately;
+            -- only retry if ticket_code collided.
+            IF INSTR(SQLERRM, 'UX_TICKETS_LIVE_SEAT') > 0 OR v_attempts >= 5 THEN
+              RAISE;
+            END IF;
+        END;
+      END LOOP;
+      v_ticket_count := v_ticket_count + 1;
+    END LOOP;
+
+    IF r_it.seat_id IS NOT NULL THEN
+      UPDATE event_seats
+         SET status = 'sold',
+             hold_id = NULL,
+             hold_until = NULL,
+             version = v_new_ver
+       WHERE event_id = p_event_id
+         AND seat_id = r_it.seat_id;
+
+      INSERT INTO seat_changes (event_id, version, seat_ext_id, status)
+      VALUES (p_event_id, v_new_ver, r_it.seat_ext_id, 'sold');
+    END IF;
+  END LOOP;
+
+  -- 6) Mark hold CONVERTED and increment promo used_count
+  UPDATE holds SET status = 'CONVERTED' WHERE hold_id = p_hold_id;
+
+  IF v_promo_id IS NOT NULL THEN
+    UPDATE promo_codes SET used_count = used_count + 1 WHERE promo_id = v_promo_id;
+  END IF;
+
+  -- 7) Audit row
+  INSERT INTO audit_log (
+    actor_id, actor_name, action, entity, entity_id, client_request_id, details
+  ) VALUES (
+    p_user_id,
+    v_actor_name,
+    'BOOKING_CONFIRMED',
+    'BOOKING',
+    TO_CHAR(v_booking_id),
+    p_client_request_id,
+    v_booking_ref || ': ' || TO_CHAR(v_ticket_count) || ' ticket(s), total ' || TO_CHAR(v_total / 100) || ' PKR'
+  );
+
+  COMMIT;
+  o_booking_id := v_booking_id;
+  o_replayed := 0;
+EXCEPTION
+  WHEN OTHERS THEN
+    IF SQLCODE = -20010 THEN
+      RAISE;
+    END IF;
+    ROLLBACK TO sp_book_start;
+    RAISE;
+END sp_book_seats;
+/
+
+-- 8. Procedure: sp_cancel_booking
+-- Refuses cancellation within 48h or if any ticket is USED. Frees seats and bumps version.
+CREATE OR REPLACE PROCEDURE sp_cancel_booking (
+  p_booking_id IN NUMBER,
+  p_user_id    IN NUMBER
+) IS
+  v_status    bookings.status%TYPE;
+  v_event_id  bookings.event_id%TYPE;
+  v_starts_at events.starts_at%TYPE;
+  v_used_cnt  NUMBER;
+  v_new_ver   NUMBER;
+BEGIN
+  BEGIN
+    SELECT b.status, b.event_id, e.starts_at
+      INTO v_status, v_event_id, v_starts_at
+      FROM bookings b
+      JOIN events e ON e.event_id = b.event_id
+     WHERE b.booking_id = p_booking_id
+       AND b.user_id = p_user_id
+       FOR UPDATE OF b.status;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(-20007, 'That booking does not exist.');
+  END;
+
+  IF v_status = 'CANCELLED' THEN
+    RAISE_APPLICATION_ERROR(-20008, 'This booking is already cancelled.');
+  END IF;
+
+  IF v_starts_at - NUMTODSINTERVAL(48, 'HOUR') < SYSTIMESTAMP THEN
+    RAISE_APPLICATION_ERROR(-20009, 'Bookings can only be cancelled up to 48 hours before the event.');
+  END IF;
+
+  SELECT COUNT(*)
+    INTO v_used_cnt
+    FROM tickets
+   WHERE booking_id = p_booking_id
+     AND status = 'USED';
+
+  IF v_used_cnt > 0 THEN
+    RAISE_APPLICATION_ERROR(-20011, 'A ticket from this booking has already been scanned at the gate.');
+  END IF;
+
+  -- Update status -> fires trg_bookings_au_audit
+  UPDATE bookings
+     SET status = 'CANCELLED',
+         cancelled_at = SYSTIMESTAMP
+   WHERE booking_id = p_booking_id;
+
+  UPDATE tickets
+     SET status = 'CANCELLED'
+   WHERE booking_id = p_booking_id;
+
+  UPDATE events
+     SET seat_version = seat_version + 1
+   WHERE event_id = v_event_id
+   RETURNING seat_version INTO v_new_ver;
+
+  INSERT INTO seat_changes (event_id, version, seat_ext_id, status)
+  SELECT v_event_id, v_new_ver, s.ext_id, 'available'
+    FROM booking_items bi
+    JOIN seats s ON s.seat_id = bi.seat_id
+   WHERE bi.booking_id = p_booking_id
+     AND bi.seat_id IS NOT NULL;
+
+  UPDATE event_seats
+     SET status = 'available',
+         hold_id = NULL,
+         hold_until = NULL,
+         version = v_new_ver
+   WHERE event_id = v_event_id
+     AND seat_id IN (
+       SELECT seat_id FROM booking_items WHERE booking_id = p_booking_id AND seat_id IS NOT NULL
+     );
+
+  COMMIT;
+EXCEPTION
+  WHEN OTHERS THEN
+    ROLLBACK;
+    RAISE;
+END sp_cancel_booking;
+/
+
+-- 9. Procedure: sp_check_in
+-- Validates ticket code (plain or FRONTROW:1:<code>:<eventId>), updates VALID -> USED,
+-- always logs a CHECK_INS row and AUDIT_LOG row.
+CREATE OR REPLACE PROCEDURE sp_check_in (
+  p_ticket_code      IN  VARCHAR2,
+  p_event_id         IN  NUMBER,
+  p_staff_id         IN  NUMBER,
+  o_result           OUT VARCHAR2,
+  o_reason           OUT VARCHAR2,
+  o_ticket_id        OUT NUMBER,
+  o_first_scanned_at OUT TIMESTAMP WITH TIME ZONE
+) IS
+  v_ev_title    events.title%TYPE;
+  v_staff_name  users.full_name%TYPE;
+  v_raw         VARCHAR2(200) := TRIM(p_ticket_code);
+  v_code        VARCHAR2(60);
+  v_qr_event_id NUMBER := NULL;
+  v_parse_ok    BOOLEAN := TRUE;
+
+  v_ticket_id   tickets.ticket_id%TYPE := NULL;
+  v_t_event_id  tickets.event_id%TYPE;
+  v_t_status    tickets.status%TYPE;
+  v_t_used_at   tickets.used_at%TYPE;
+  v_seat_label  seats.seat_label%TYPE;
+  v_row_label   seats.row_label%TYPE;
+  v_zone_name   zones.name%TYPE;
+  v_other_title events.title%TYPE;
+BEGIN
+  BEGIN
+    SELECT title INTO v_ev_title FROM events WHERE event_id = p_event_id;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(-20014, 'That event does not exist.');
+  END;
+
+  SELECT full_name INTO v_staff_name FROM users WHERE user_id = p_staff_id;
+
+  -- Parse QR payload FRONTROW:1:<code>:<eventId> or typed code
+  IF UPPER(v_raw) LIKE 'FRONTROW:%' THEN
+    DECLARE
+      v_ver VARCHAR2(20) := REGEXP_SUBSTR(v_raw, '[^:]+', 1, 2);
+      v_c   VARCHAR2(80) := REGEXP_SUBSTR(v_raw, '[^:]+', 1, 3);
+      v_eid VARCHAR2(40) := REGEXP_SUBSTR(v_raw, '[^:]+', 1, 4);
+    BEGIN
+      IF v_ver <> '1' OR v_c IS NULL THEN
+        v_parse_ok := FALSE;
+        v_code := SUBSTR(v_raw, 1, 40);
+      ELSE
+        v_code := UPPER(v_c);
+        IF v_eid IS NOT NULL THEN
+          v_qr_event_id := TO_NUMBER(v_eid);
+        END IF;
+      END IF;
+    EXCEPTION
+      WHEN VALUE_ERROR THEN
+        v_parse_ok := FALSE;
+        v_code := SUBSTR(v_raw, 1, 40);
+    END;
+  ELSE
+    v_code := UPPER(REGEXP_REPLACE(v_raw, '\s+', ''));
+  END IF;
+
+  o_first_scanned_at := NULL;
+  o_ticket_id := NULL;
+
+  IF v_parse_ok THEN
+    BEGIN
+      SELECT t.ticket_id, t.event_id, t.status, t.used_at, s.seat_label, s.row_label, z.name
+        INTO v_ticket_id, v_t_event_id, v_t_status, v_t_used_at, v_seat_label, v_row_label, v_zone_name
+        FROM tickets t
+        JOIN zones z ON z.zone_id = t.zone_id
+        LEFT JOIN seats s ON s.seat_id = t.seat_id
+       WHERE t.ticket_code = v_code
+         FOR UPDATE OF t.status;
+    EXCEPTION
+      WHEN NO_DATA_FOUND THEN
+        v_ticket_id := NULL;
+    END;
+  END IF;
+
+  IF NOT v_parse_ok OR v_ticket_id IS NULL THEN
+    o_result := 'REJECTED';
+    o_reason := 'No ticket has this code.';
+    v_ticket_id := NULL;
+  ELSIF v_t_event_id <> p_event_id OR (v_qr_event_id IS NOT NULL AND v_qr_event_id <> p_event_id) THEN
+    SELECT title INTO v_other_title FROM events WHERE event_id = v_t_event_id;
+    o_result := 'REJECTED';
+    o_reason := 'This ticket is for ' || v_other_title || '.';
+    IF v_t_event_id = p_event_id THEN
+      o_ticket_id := v_ticket_id;
+    END IF;
+  ELSIF v_t_status = 'CANCELLED' THEN
+    o_result := 'REJECTED';
+    o_reason := 'This ticket was cancelled.';
+    o_ticket_id := v_ticket_id;
+  ELSIF v_t_status = 'USED' THEN
+    o_result := 'DUPLICATE';
+    o_reason := 'Already let in. Check the holder''s ID.';
+    o_ticket_id := v_ticket_id;
+    o_first_scanned_at := v_t_used_at;
+  ELSE
+    UPDATE tickets
+       SET status = 'USED',
+           used_at = SYSTIMESTAMP
+     WHERE ticket_id = v_ticket_id;
+
+    o_result := 'ACCEPTED';
+    o_ticket_id := v_ticket_id;
+    IF v_seat_label IS NOT NULL THEN
+      o_reason := v_zone_name || ', row ' || v_row_label || ', seat ' || v_seat_label;
+    ELSE
+      o_reason := v_zone_name || ' (standing)';
+    END IF;
+  END IF;
+
+  INSERT INTO check_ins (
+    ticket_id, ticket_code, event_id, staff_id, result, reason
+  ) VALUES (
+    v_ticket_id, SUBSTR(NVL(v_code, v_raw), 1, 60), p_event_id, p_staff_id, o_result, o_reason
+  );
+
+  INSERT INTO audit_log (
+    actor_id, actor_name, action, entity, entity_id, client_request_id, details
+  ) VALUES (
+    p_staff_id, v_staff_name, 'CHECK_IN_' || o_result, 'TICKET',
+    SUBSTR(NVL(v_code, v_raw), 1, 60), NULL, SUBSTR(v_ev_title || ': ' || o_reason, 1, 500)
+  );
+
+  COMMIT;
+EXCEPTION
+  WHEN OTHERS THEN
+    ROLLBACK;
+    RAISE;
+END sp_check_in;
+/
+
+-- 10. DBMS_SCHEDULER Job: runs sp_release_expired_holds every 30 seconds
+BEGIN
+  BEGIN
+    DBMS_SCHEDULER.DROP_JOB(job_name => 'JOB_RELEASE_EXPIRED_HOLDS', force => TRUE);
+  EXCEPTION
+    WHEN OTHERS THEN
+      NULL;
+  END;
+
+  DBMS_SCHEDULER.CREATE_JOB(
+    job_name        => 'JOB_RELEASE_EXPIRED_HOLDS',
+    job_type        => 'PLSQL_BLOCK',
+    job_action      => 'BEGIN sp_release_expired_holds; END;',
+    start_date      => SYSTIMESTAMP,
+    repeat_interval => 'FREQ=SECONDLY;INTERVAL=30',
+    enabled         => TRUE,
+    comments        => 'Releases expired 10-minute seat holds and frees seats'
+  );
+EXCEPTION
+  WHEN OTHERS THEN
+    -- Ignore if current DB user lacks CREATE JOB privilege; API also enforces expiry on read/hold.
+    DBMS_OUTPUT.PUT_LINE('Scheduler job skipped: ' || SQLERRM);
+END;
+/
