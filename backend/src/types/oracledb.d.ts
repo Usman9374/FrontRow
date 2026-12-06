@@ -13,6 +13,7 @@ declare module 'oracledb' {
   export let outFormat: number
   export let fetchAsString: number[]
   export let autoCommit: boolean
+  export let fetchArraySize: number
 
   export interface BindDefinition {
     dir?: number

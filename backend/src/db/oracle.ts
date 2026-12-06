@@ -5,6 +5,8 @@ oracledb.outFormat = oracledb.OUT_FORMAT_OBJECT
 // Only CLOB as string — NEVER NUMBER (per contract: IDs & amounts must be JSON numbers)
 oracledb.fetchAsString = [oracledb.CLOB]
 oracledb.autoCommit = false
+// Reduce WAN round-trips when fetching 26k stadium seats from Oracle Cloud
+oracledb.fetchArraySize = 5000
 
 let pool: oracledb.Pool | null = null
 
