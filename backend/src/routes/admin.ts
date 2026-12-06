@@ -233,12 +233,12 @@ adminRouter.patch(
         if (nextRole === 'ORGANIZER') {
           await conn.execute(
             `MERGE INTO organizers o
-             USING (SELECT :uid AS user_id FROM dual) s
+             USING (SELECT :targetUserId AS user_id FROM dual) s
                 ON (o.user_id = s.user_id)
               WHEN NOT MATCHED THEN
                 INSERT (user_id, org_name, approved)
-                VALUES (:uid, (SELECT full_name FROM users WHERE user_id = :uid), 'Y')`,
-            { uid: targetId },
+                VALUES (:targetUserId, (SELECT full_name FROM users WHERE user_id = :targetUserId), 'Y')`,
+            { targetUserId: targetId },
           )
         }
 

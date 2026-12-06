@@ -51,8 +51,8 @@ studioRouter.get(
       const { start: curStart } = karachiDayBounds(curStartKey)
       const now = new Date()
 
-      const ownerFilter = isAdmin ? '1=1' : 'e.organizer_user_id = :uid'
-      const ownerBinds = isAdmin ? {} : { uid: req.user!.id }
+      const ownerFilter = isAdmin ? '1=1' : 'e.organizer_user_id = :ownerId'
+      const ownerBinds = isAdmin ? {} : { ownerId: req.user!.id }
 
       const [dailyRows, capRow, soldPublishedRow, soldRecentPublishedRow, checkInCounts, upcomingRows] =
         await Promise.all([
@@ -188,8 +188,8 @@ studioRouter.get(
       const scopeClauses: string[] = [`e.status IN ('PUBLISHED', 'COMPLETED')`]
       const scopeBinds: Record<string, unknown> = {}
       if (!isAdmin) {
-        scopeClauses.push(`e.organizer_user_id = :uid`)
-        scopeBinds.uid = req.user!.id
+        scopeClauses.push(`e.organizer_user_id = :ownerId`)
+        scopeBinds.ownerId = req.user!.id
       }
       if (eventId !== null && Number.isInteger(eventId)) {
         scopeClauses.push(`e.event_id = :eventId`)
@@ -453,8 +453,8 @@ studioRouter.get(
       const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : ''
       const status = typeof req.query.status === 'string' ? req.query.status.trim() : ''
 
-      const where: string[] = [isAdmin ? '1=1' : 'organizer_user_id = :uid']
-      const binds: Record<string, unknown> = isAdmin ? {} : { uid: req.user!.id }
+      const where: string[] = [isAdmin ? '1=1' : 'organizer_user_id = :ownerId']
+      const binds: Record<string, unknown> = isAdmin ? {} : { ownerId: req.user!.id }
 
       if (q) {
         where.push(`LOWER(title || ' ' || subtitle || ' ' || venue_name || ' ' || city) LIKE :q`)

@@ -142,7 +142,7 @@ async function main() {
       requestId: `decline-${crypto.randomUUID()}`,
     },
   })
-  assert(holdDecline.status === 201, 'Create hold for decline test')
+  assert(holdDecline.status === 201, `Create hold for decline test (got ${holdDecline.status}: ${JSON.stringify(holdDecline.data)})`)
   const declineRes = await req('/bookings', {
     method: 'POST',
     token: customer.token,
@@ -169,7 +169,7 @@ async function main() {
       requestId: `book-${crypto.randomUUID()}`,
     },
   })
-  assert(holdOk.status === 201, 'Create hold for booking')
+  assert(holdOk.status === 201, `Create hold for booking (got ${holdOk.status}: ${JSON.stringify(holdOk.data)})`)
 
   const promo = await req<{ discount: number }>('/promo/validate', {
     method: 'POST',

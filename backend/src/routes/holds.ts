@@ -143,8 +143,8 @@ holdsRouter.delete(
 
           await conn.execute(
             `INSERT INTO audit_log (actor_id, actor_name, action, entity, entity_id, client_request_id, details)
-             VALUES (:uid, :uname, 'HOLD_RELEASED', 'HOLD', :holdId, NULL, 'Released early by the customer')`,
-            { uid: req.user!.id, uname: req.user!.fullName, holdId },
+             VALUES (:actorId, :uname, 'HOLD_RELEASED', 'HOLD', :holdId, NULL, 'Released early by the customer')`,
+            { actorId: req.user!.id, uname: req.user!.fullName, holdId },
           )
         }
         return true

@@ -59,17 +59,17 @@ bookingsRouter.post(
             if (row.REQUEST_HASH === hash && row.USER_ID === req.user!.id) {
               await conn.execute(
                 `INSERT INTO audit_log (actor_id, actor_name, action, entity, entity_id, client_request_id, details)
-                 VALUES (:uid, :uname, 'IDEMPOTENT_REPLAY', 'BOOKING', :bid, :crid,
+                 VALUES (:actorId, :uname, 'IDEMPOTENT_REPLAY', 'BOOKING', :bid, :crid,
                          'Same id, same body: returned the saved booking, nothing new written')`,
-                { uid: req.user!.id, uname: req.user!.fullName, bid: String(row.BOOKING_ID), crid },
+                { actorId: req.user!.id, uname: req.user!.fullName, bid: String(row.BOOKING_ID), crid },
               )
               return { kind: 'replay' as const, bookingId: row.BOOKING_ID }
             }
             await conn.execute(
               `INSERT INTO audit_log (actor_id, actor_name, action, entity, entity_id, client_request_id, details)
-               VALUES (:uid, :uname, 'IDEMPOTENCY_CONFLICT', 'BOOKING', :bid, :crid,
+               VALUES (:actorId, :uname, 'IDEMPOTENCY_CONFLICT', 'BOOKING', :bid, :crid,
                        'Same id, different body: refused (ORA-20010)')`,
-              { uid: req.user!.id, uname: req.user!.fullName, bid: String(row.BOOKING_ID), crid },
+              { actorId: req.user!.id, uname: req.user!.fullName, bid: String(row.BOOKING_ID), crid },
             )
             return { kind: 'conflict' as const }
           }
@@ -133,9 +133,9 @@ bookingsRouter.post(
           )
           await conn.execute(
             `INSERT INTO audit_log (actor_id, actor_name, action, entity, entity_id, client_request_id, details)
-             VALUES (:uid, :uname, 'BOOKING_FAILED', 'BOOKING', NULL, :crid,
+             VALUES (:actorId, :uname, 'BOOKING_FAILED', 'BOOKING', NULL, :crid,
                      'Payment declined: rolled back, hold released, no booking row')`,
-            { uid: req.user!.id, uname: req.user!.fullName, crid },
+            { actorId: req.user!.id, uname: req.user!.fullName, crid },
           )
 
           return { kind: 'declined' as const }
