@@ -363,27 +363,36 @@ BEGIN
 
     BEGIN
       DECLARE
-        CURSOR c_lock_seats IS
-          SELECT es.seat_id, es.status, s.seat_label
-            FROM event_seats es
-            JOIN seats s ON s.seat_id = es.seat_id
-            JOIN zones z ON z.zone_id = s.zone_id
-           WHERE es.event_id = p_event_id
-             AND z.venue_id = v_venue_id
-             AND s.ext_id IN (
-               SELECT seat_ext_id
-                 FROM JSON_TABLE(p_seat_ids_json, '$[*]' COLUMNS (seat_ext_id VARCHAR2(80) PATH '$'))
-             )
-           ORDER BY es.seat_id
-             FOR UPDATE OF es.status NOWAIT;
+        v_seat_ids SYS.ODCINUMBERLIST;
+        v_st       event_seats.status%TYPE;
+        v_lbl      seats.seat_label%TYPE;
       BEGIN
+        SELECT s.seat_id
+          BULK COLLECT INTO v_seat_ids
+          FROM seats s
+          JOIN zones z ON z.zone_id = s.zone_id
+         WHERE z.venue_id = v_venue_id
+           AND s.ext_id IN (
+             SELECT seat_ext_id
+               FROM JSON_TABLE(p_seat_ids_json, '$[*]' COLUMNS (seat_ext_id VARCHAR2(80) PATH '$'))
+           )
+         ORDER BY s.seat_id;
+
         v_taken_labels := NULL;
-        FOR r IN c_lock_seats LOOP
-          IF r.status <> 'available' THEN
+        FOR i IN 1..v_seat_ids.COUNT LOOP
+          SELECT status
+            INTO v_st
+            FROM event_seats
+           WHERE event_id = p_event_id
+             AND seat_id = v_seat_ids(i)
+             FOR UPDATE NOWAIT;
+
+          IF v_st <> 'available' THEN
+            SELECT seat_label INTO v_lbl FROM seats WHERE seat_id = v_seat_ids(i);
             IF v_taken_labels IS NULL THEN
-              v_taken_labels := r.seat_label;
+              v_taken_labels := v_lbl;
             ELSIF LENGTH(v_taken_labels) < 3500 THEN
-              v_taken_labels := v_taken_labels || ', ' || r.seat_label;
+              v_taken_labels := v_taken_labels || ', ' || v_lbl;
             END IF;
           END IF;
         END LOOP;
@@ -479,7 +488,7 @@ BEGIN
   END IF;
 
   -- 5) All checks passed: allocate hold ID, update seats, insert HOLDS + HOLD_ITEMS
-  v_hold_id := 'H-' || UPPER(SUBSTR(RAWTOHEX(SYS_GUID()), 1, 8));
+  v_hold_id := 'H-' || UPPER(TRIM(TO_CHAR(268435456 + seq_hold_id.NEXTVAL, 'FMXXXXXXXX')));
   v_hold_until := SYSTIMESTAMP + NUMTODSINTERVAL(10, 'MINUTE');
 
   UPDATE events
@@ -621,16 +630,19 @@ CREATE OR REPLACE PROCEDURE sp_book_seats (
 
   FUNCTION gen_ticket_code RETURN VARCHAR2 IS
     c_alpha CONSTANT VARCHAR2(32) := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    v_raw   RAW(16) := SYS_GUID();
+    v_hash  VARCHAR2(64);
     v_part  VARCHAR2(4) := '';
     v_idx   NUMBER;
     v_num   NUMBER;
   BEGIN
+    SELECT RAWTOHEX(STANDARD_HASH(RAWTOHEX(SYS_GUID()) || ':' || TO_CHAR(seq_ticket_salt.NEXTVAL), 'SHA256'))
+      INTO v_hash
+      FROM dual;
     FOR i IN 1..4 LOOP
-      v_idx := MOD(TO_NUMBER(SUBSTR(RAWTOHEX(v_raw), (i - 1) * 2 + 1, 2), 'XX'), 32) + 1;
+      v_idx := MOD(TO_NUMBER(SUBSTR(v_hash, (i - 1) * 2 + 1, 2), 'XX'), 32) + 1;
       v_part := v_part || SUBSTR(c_alpha, v_idx, 1);
     END LOOP;
-    v_num := 10 + MOD(TO_NUMBER(SUBSTR(RAWTOHEX(v_raw), 9, 4), 'XXXX'), 90);
+    v_num := 10 + MOD(TO_NUMBER(SUBSTR(v_hash, 9, 4), 'XXXX'), 90);
     RETURN 'FR-' || v_part || '-' || TO_CHAR(v_num);
   END gen_ticket_code;
 
@@ -868,9 +880,10 @@ BEGIN
 
   SELECT COUNT(*)
     INTO v_used_cnt
-    FROM tickets
-   WHERE booking_id = p_booking_id
-     AND status = 'USED';
+    FROM tickets t
+    JOIN booking_items bi ON bi.item_id = t.item_id
+   WHERE bi.booking_id = p_booking_id
+     AND t.status = 'USED';
 
   IF v_used_cnt > 0 THEN
     RAISE_APPLICATION_ERROR(-20011, 'A ticket from this booking has already been scanned at the gate.');
@@ -884,7 +897,9 @@ BEGIN
 
   UPDATE tickets
      SET status = 'CANCELLED'
-   WHERE booking_id = p_booking_id;
+   WHERE item_id IN (
+     SELECT item_id FROM booking_items WHERE booking_id = p_booking_id
+   );
 
   UPDATE events
      SET seat_version = seat_version + 1

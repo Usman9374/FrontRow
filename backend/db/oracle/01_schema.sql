@@ -322,7 +322,7 @@ CREATE INDEX ix_bookings_user_created  ON bookings (user_id, created_at);
 CREATE INDEX ix_bookings_event_status  ON bookings (event_id, status, created_at);
 CREATE INDEX ix_booking_items_booking  ON booking_items (booking_id);
 CREATE INDEX ix_booking_items_tier     ON booking_items (tier_id);
-CREATE INDEX ix_tickets_booking        ON tickets (booking_id);
+CREATE INDEX ix_tickets_item           ON tickets (item_id);
 CREATE INDEX ix_tickets_event_status   ON tickets (event_id, status);
 CREATE INDEX ix_events_discover        ON events (status, category, starts_at);
 CREATE INDEX ix_events_organizer       ON events (organizer_user_id, starts_at);
@@ -332,3 +332,7 @@ CREATE INDEX ix_checkins_event_scanned ON check_ins (event_id, scanned_at);
 CREATE INDEX ix_seat_changes_poll      ON seat_changes (event_id, version, change_id);
 CREATE INDEX ix_zones_venue_parent     ON zones (venue_id, parent_zone_id);
 CREATE INDEX ix_seats_zone             ON seats (zone_id);
+
+-- Sequences for guaranteed collision-free hold IDs and ticket code entropy
+CREATE SEQUENCE seq_hold_id     START WITH 100001 INCREMENT BY 1;
+CREATE SEQUENCE seq_ticket_salt START WITH 1      INCREMENT BY 1;

@@ -82,6 +82,8 @@ async function dropExistingObjects() {
       ['PROCEDURE', 'sp_release_expired_holds'],
       ['FUNCTION', 'fn_apply_promo'],
       ['FUNCTION', 'fn_occupancy_pct'],
+      ['SEQUENCE', 'seq_hold_id'],
+      ['SEQUENCE', 'seq_ticket_salt'],
     ]
     for (const [kind, name] of objects) {
       try {
