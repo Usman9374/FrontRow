@@ -67,6 +67,7 @@ export const gateHandlers = [
           venueName: e.venueName,
           city: e.city,
           posterHue: e.posterHue,
+          posterUrl: e.posterUrl ?? null,
           tickets: tickets.length,
           checkedIn: tickets.filter((t) => t.status === 'USED').length,
         }

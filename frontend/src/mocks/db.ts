@@ -28,6 +28,12 @@ function load(): Persisted {
 
 const saved = load()
 
+/** Saved events for a fresh demo: Usman and Ayesha already have a few. */
+const SEED_FAVOURITES: [number, number[]][] = [
+  [6, [120, 123, 133, 147, 116, 126]],
+  [1, [110, 130, 141]],
+]
+
 function seedUsersWithOverrides(): DbUser[] {
   const overrides = new Map(saved.userOverrides ?? [])
   return structuredClone(seedUsers).map((u) => ({ ...u, ...overrides.get(u.id) }))
@@ -41,7 +47,7 @@ export const db = {
   sessions: new Map<string, number>(saved.sessions),
   nextUserId: saved.nextUserId,
   favourites: new Map<number, Set<number>>(
-    (saved.favourites ?? []).map(([u, ids]) => [u, new Set(ids)]),
+    (saved.favourites ?? SEED_FAVOURITES).map(([u, ids]) => [u, new Set(ids)]),
   ),
 }
 

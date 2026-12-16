@@ -21,7 +21,7 @@ import {
 import { db } from '../db'
 import { apiError, iso, latency, signedIn } from '../http'
 import { audit, saveLedger } from '../ledger'
-import { venueLayouts, type DbEvent, type DbUser } from '../seed'
+import { ORGANIZER_BRAND, venueLayouts, type DbEvent, type DbUser } from '../seed'
 import { registerVenue, studio, upsertEvent } from '../studio'
 
 const DAY = 86_400_000
@@ -319,6 +319,11 @@ export const studioHandlers = [
         const row: DbEvent = {
           id,
           organizerId: existing?.organizerId ?? g.user.id,
+          organizerName:
+            existing?.organizerName ??
+            ORGANIZER_BRAND[existing?.organizerId ?? g.user.id] ??
+            g.user.fullName,
+          featured: existing?.featured ?? false,
           title: body.title,
           subtitle: body.subtitle,
           description: body.description,

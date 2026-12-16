@@ -135,6 +135,68 @@ const paths = {
       <path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" />
     </>
   ),
+  music: (
+    <>
+      <path d="M9 18V5l11-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="17" cy="16" r="3" />
+    </>
+  ),
+  mic: (
+    <>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </>
+  ),
+  masks: (
+    <>
+      <path d="M4 4h10v6a5 5 0 0 1-10 0Z" />
+      <path d="M7 8h.01M11 8h.01M7.5 12a2.5 2.5 0 0 0 3 0" />
+      <path d="M14 9h6v6a5 5 0 0 1-8.6 3.5" />
+    </>
+  ),
+  ball: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+    </>
+  ),
+  bat: (
+    <path d="m14 4 6 6-9 9a2 2 0 0 1-3 0l-3-3a2 2 0 0 1 0-3Zm-9 15-2 2M18 3.5a1.5 1.5 0 1 1 0 .01" />
+  ),
+  disc: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M12 3a9 9 0 0 1 9 9" />
+    </>
+  ),
+  utensils: (
+    <path d="M6 3v8a2 2 0 0 0 2 2v8M10 3v8a2 2 0 0 1-2 2M8 3v6M17 21V3c-2 1.5-3 4-3 7v4h3" />
+  ),
+  laptop: (
+    <>
+      <rect x="4" y="5" width="16" height="11" rx="1.5" />
+      <path d="M2 19h20" />
+    </>
+  ),
+  brush: (
+    <path d="M14 4 20 10l-7.5 7.5M15.5 12.5 9 6M8.5 15.5c-1.5 0-3 1-3 3 0 1-1 1.5-2.5 1.5 1.5 1 3 1.5 4.5 1.5a3 3 0 0 0 3-3c0-1.7-.5-3-2-3Z" />
+  ),
+  tool: <path d="M14.5 6.5a4 4 0 0 0 5 5l-9 9a2.1 2.1 0 0 1-3-3l9-9a4 4 0 0 0-2-2Zm0 0L17 4" />,
+  cap: <path d="M2 9l10-5 10 5-10 5Zm4 2v5c0 1.5 3 3 6 3s6-1.5 6-3v-5M22 9v6" />,
+  bell: <path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4Zm4 4h4" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
+  star: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z" />,
+  'chevron-left': <path d="m15 6-6 6 6 6" />,
+  flame: (
+    <path d="M12 21a7 7 0 0 0 7-7c0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-2 2-5 5-5 8a7 7 0 0 0 7 7Z" />
+  ),
 } as const
 
 export type IconName = keyof typeof paths

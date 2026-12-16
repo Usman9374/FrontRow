@@ -127,7 +127,7 @@ interface Ledger {
 }
 
 const KEY = 'frontrow.mockdb.ledger'
-const VERSION = 1
+const VERSION = 2
 const DAY = 86_400_000
 
 // ── Seed ────────────────────────────────────────────────────────────────────────────
@@ -208,7 +208,7 @@ function seedPromos(): PromoRow[] {
 const REVIEWERS = [
   'Zain R.',
   'Mahnoor S.',
-  'Usman T.',
+  'Usman K.',
   'Hira A.',
   'Fahad M.',
   'Iqra N.',
@@ -366,13 +366,26 @@ function seed(): Ledger {
     seq: { booking: 1, ticket: 1, audit: 1 },
   }
 
-  // The demo customer went to both past events: their tickets are USED, so they can review.
-  for (const eventId of [91, 92]) {
-    const event = db.events.find((e) => e.id === eventId)!
+  /** One confirmed (or cancelled) booking of `count` seats side by side, with its tickets. */
+  const book = (
+    userId: number,
+    eventId: number,
+    count: number,
+    rowIndex: number,
+    opts: { cancelled?: boolean; daysBefore?: number; promo?: string } = {},
+  ) => {
+    const event = db.events.find((e) => e.id === eventId)
+    const u = db.users.find((x) => x.id === userId)
+    if (!event || !u) return
     const layout = venueLayouts[event.venueId]
-    const zone = layout.zones.find((z) => !z.standing && z.rows.length > 3)!
-    const row = zone.rows[2]
-    const seats = row.seats.slice(4, 6)
+    const seatedAll = layout.zones.filter((z) => !z.standing && z.rows.length > 0)
+    if (!seatedAll.length) return
+    const deep = seatedAll.filter((z) => z.rows.length > rowIndex)
+    const seated = deep.length ? deep : seatedAll
+    const zone = seated[(userId + rowIndex) % seated.length]
+    const row = zone.rows[Math.min(rowIndex, zone.rows.length - 1)]
+    const offset = (userId * 3) % Math.max(1, row.seats.length - count)
+    const seats = row.seats.slice(offset, offset + count)
     const tier = event.tiers.find((t) => t.tierKey === zone.tier) ?? event.tiers[0]
     const items: HoldItem[] = seats.map((s) => ({
       seatId: s.id,
@@ -385,26 +398,29 @@ function seed(): Ledger {
       qty: 1,
       unitPrice: tier.price,
     }))
-    const createdAt = new Date(event.startsAt).getTime() - 14 * DAY
+    const start = new Date(event.startsAt).getTime()
+    const past = start < Date.now()
+    const createdAt = Math.min(Date.now() - DAY, start - (opts.daysBefore ?? 14) * DAY)
     const subtotal = items.reduce((n, i) => n + i.unitPrice, 0)
+    const discount = opts.promo ? Math.round(subtotal * 0.1) : 0
     const id = l.seq.booking++
     l.bookings.push({
       id,
       ref: bookingRef(id),
       clientRequestId: crypto.randomUUID(),
       requestHash: 'seed',
-      userId: 1,
+      userId,
       eventId,
       holdId: 'seed',
-      status: 'CONFIRMED',
-      attendee: { fullName: 'Ayesha Khan', email: 'customer@frontrow.test', phone: '03001234567' },
+      status: opts.cancelled ? 'CANCELLED' : 'CONFIRMED',
+      attendee: { fullName: u.fullName, email: u.email, phone: '0300' + (1234567 + userId * 1111) },
       items,
       subtotal,
-      discount: 0,
-      total: subtotal,
-      promoCode: null,
+      discount,
+      total: subtotal - discount,
+      promoCode: opts.promo ?? null,
       createdAt,
-      cancelledAt: null,
+      cancelledAt: opts.cancelled ? createdAt + 2 * DAY : null,
     })
     for (const item of items)
       l.tickets.push({
@@ -412,14 +428,53 @@ function seed(): Ledger {
         code: ticketCode(rand),
         bookingId: id,
         eventId,
-        userId: 1,
+        userId,
         item,
-        status: 'USED',
-        holderName: 'Ayesha Khan',
+        status: opts.cancelled ? 'CANCELLED' : past ? 'USED' : 'VALID',
+        holderName: u.fullName,
         issuedAt: createdAt,
-        usedAt: new Date(event.startsAt).getTime() - 40 * 60_000,
+        usedAt: past && !opts.cancelled ? start - 40 * 60_000 : null,
       })
+    l.audit.push({
+      id: l.seq.audit++,
+      actorId: userId,
+      actorName: u.fullName,
+      action: opts.cancelled ? 'BOOKING_CANCELLED' : 'BOOKING_CONFIRMED',
+      entity: 'BOOKING',
+      entityId: bookingRef(id),
+      clientRequestId: null,
+      details: `${items.length} × ${tier.name} for ${event.title}`,
+      createdAt,
+    })
+  }
 
+  // The demo customers went to both past events: their tickets are USED, so they can review.
+  book(1, 91, 2, 2)
+  book(1, 92, 2, 2)
+  book(1, 116, 2, 3, { daysBefore: 5 })
+  // Muhammad Usman (usman@gmail.com): a full wallet, history and one cancellation.
+  book(6, 101, 2, 4, { daysBefore: 9, promo: 'FRONTROW10' })
+  book(6, 110, 2, 3, { daysBefore: 20 })
+  book(6, 130, 2, 1, { daysBefore: 6 })
+  book(6, 141, 1, 5, { daysBefore: 3 })
+  book(6, 147, 1, 0, { daysBefore: 2 })
+  book(6, 113, 2, 6, { daysBefore: 25, cancelled: true })
+  book(6, 91, 3, 5, { daysBefore: 18 })
+  book(6, 92, 1, 4, { daysBefore: 30 })
+  // Other customers, so attendee lists and the admin audit log have real names.
+  const others: [number, number[]][] = [
+    [10, [101, 120, 130, 144]],
+    [11, [101, 108, 116, 135]],
+    [12, [110, 114, 133, 127]],
+    [13, [102, 123, 141, 142]],
+    [14, [111, 120, 129, 147]],
+  ]
+  others.forEach(([uid, events]) =>
+    events.forEach((eid, i) => book(uid, eid, 1 + ((uid + i) % 3), 6 + i, { daysBefore: 4 + i * 6 })),
+  )
+
+  for (const eventId of [91, 92]) {
+    const event = db.events.find((e) => e.id === eventId)!
     REVIEW_TEXT[eventId].forEach(([rating, title, body, tags], i) => {
       l.reviews.push({
         _id: `seed-${eventId}-${i}`,
@@ -437,6 +492,7 @@ function seed(): Ledger {
       })
     })
   }
+  l.audit.sort((a, b) => a.createdAt - b.createdAt)
   return l
 }
 

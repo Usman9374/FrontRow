@@ -44,6 +44,13 @@ export const Category = z.enum([
   'festival',
   'comedy',
   'talk',
+  'sports',
+  'nightlife',
+  'food',
+  'tech',
+  'art',
+  'workshop',
+  'campus',
 ])
 export type Category = z.infer<typeof Category>
 
@@ -75,6 +82,10 @@ export const Event = z.object({
   /** An uploaded poster (organizer studio). Without one the card draws a generated poster. */
   posterUrl: z.string().nullish(),
   description: opt(z.string()),
+  /** Who runs the event, as shown to customers. */
+  organizerName: opt(z.string()),
+  /** Picked for the landing page. */
+  featured: opt(z.boolean()),
 })
 export type Event = z.infer<typeof Event>
 
@@ -598,6 +609,7 @@ export const GateEvent = z.object({
   posterHue: z.number(),
   tickets: z.number(),
   checkedIn: z.number(),
+  posterUrl: z.string().nullish(),
 })
 export type GateEvent = z.infer<typeof GateEvent>
 export const GateEventList = z.object({ items: z.array(GateEvent) })
