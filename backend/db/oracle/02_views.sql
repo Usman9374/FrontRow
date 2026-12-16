@@ -26,6 +26,21 @@ SELECT
   e.reject_reason,
   e.seat_version,
   e.created_at,
+  e.event_type,
+  e.age_limit,
+  e.doors_at,
+  e.refund_policy,
+  e.fee_mode,
+  e.early_bird_end,
+  e.early_bird_pct,
+  e.sales_paused,
+  e.cancel_reason,
+  e.online_url,
+  e.details_json,
+  v.address AS venue_address,
+  v.facilities AS venue_facilities,
+  v.gates AS venue_gates,
+  v.transport AS venue_transport,
   NVL(tp.price_from, 0) AS price_from,
   NVL(tp.price_to, 0)   AS price_to,
   NVL(zc.total_capacity, 0) AS capacity,
@@ -112,3 +127,52 @@ GROUP BY
   e.organizer_user_id,
   e.title,
   TO_CHAR(CAST(b.created_at AT TIME ZONE 'Asia/Karachi' AS DATE), 'YYYY-MM-DD');
+
+-- Payout per event: gross, refunds, fees and net (see fn_event_payout), paid 3 days after.
+CREATE OR REPLACE VIEW v_event_payouts AS
+SELECT
+  e.event_id,
+  e.organizer_user_id,
+  e.title,
+  e.starts_at,
+  e.ends_at,
+  e.status AS event_status,
+  e.fee_mode,
+  NVL(s.tickets, 0) AS tickets,
+  NVL(s.gross, 0) AS gross,
+  NVL(s.refunds, 0) AS refunds,
+  ROUND((NVL(s.gross, 0) - NVL(s.refunds, 0)) * 0.025) AS processing_fee,
+  CASE WHEN e.fee_mode = 'ABSORB' THEN ROUND((NVL(s.gross, 0) - NVL(s.refunds, 0)) * 0.05) ELSE 0 END AS platform_fee,
+  fn_event_payout(e.event_id) AS net,
+  CASE
+    WHEN e.status = 'CANCELLED' OR NVL(s.gross, 0) - NVL(s.refunds, 0) <= 0 THEN 'NONE'
+    WHEN e.status = 'COMPLETED' OR e.ends_at + INTERVAL '3' DAY < SYSTIMESTAMP THEN 'PAID'
+    ELSE 'SCHEDULED'
+  END AS payout_status,
+  e.ends_at + INTERVAL '3' DAY AS pay_date
+FROM events e
+LEFT JOIN (
+  SELECT b.event_id,
+         SUM(CASE WHEN b.status = 'CONFIRMED' THEN (SELECT SUM(bi.qty) FROM booking_items bi WHERE bi.booking_id = b.booking_id) ELSE 0 END) AS tickets,
+         SUM(b.total) AS gross,
+         SUM(b.refunded_amount) AS refunds
+    FROM bookings b
+   WHERE b.source = 'ONLINE'
+   GROUP BY b.event_id
+) s ON s.event_id = e.event_id
+WHERE e.status IN ('PUBLISHED', 'COMPLETED', 'CANCELLED');
+
+-- One row per organizer for the admin console and public organizer pages.
+CREATE OR REPLACE VIEW v_organizer_summary AS
+SELECT
+  o.user_id,
+  o.org_name,
+  o.org_type,
+  o.city,
+  o.created_at,
+  COUNT(DISTINCT CASE WHEN e.status IN ('PUBLISHED', 'COMPLETED') THEN e.event_id END) AS events_hosted,
+  NVL(SUM(CASE WHEN b.status = 'CONFIRMED' AND b.source = 'ONLINE' THEN b.total - b.refunded_amount END), 0) AS revenue
+FROM organizers o
+LEFT JOIN events e ON e.organizer_user_id = o.user_id
+LEFT JOIN bookings b ON b.event_id = e.event_id
+GROUP BY o.user_id, o.org_name, o.org_type, o.city, o.created_at;

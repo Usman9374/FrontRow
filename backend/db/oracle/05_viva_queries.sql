@@ -104,3 +104,47 @@ SELECT event_id, day, tickets,
   FROM v_daily_tickets_by_event
  WHERE event_id = 101
  ORDER BY day;
+
+-- ============================================================================
+-- Organizer side
+-- ============================================================================
+
+-- 12. Payout per event for one organizer (view over fn_event_payout)
+SELECT title, tickets, gross, refunds, processing_fee, platform_fee, net, payout_status, pay_date
+  FROM v_event_payouts
+ WHERE organizer_user_id = 15
+ ORDER BY starts_at DESC;
+
+-- 13. Refunds by reason, with who gave them
+SELECT r.reason, COUNT(*) AS refunds, SUM(r.amount) AS paisa, MAX(u.full_name) KEEP (DENSE_RANK LAST ORDER BY r.created_at) AS last_by
+  FROM refunds r JOIN users u ON u.user_id = r.actor_id
+ GROUP BY r.reason
+ ORDER BY paisa DESC;
+
+-- 14. Tier caps: how full each capped tier is (sold + live holds vs cap)
+SELECT e.title, tt.name, tt.qty_cap,
+       NVL(SUM(CASE WHEN b.status = 'CONFIRMED' THEN bi.qty END), 0) AS sold,
+       ROUND(100 * NVL(SUM(CASE WHEN b.status = 'CONFIRMED' THEN bi.qty END), 0) / tt.qty_cap, 1) AS pct_of_cap
+  FROM ticket_tiers tt
+  JOIN events e ON e.event_id = tt.event_id
+  LEFT JOIN booking_items bi ON bi.tier_id = tt.tier_id
+  LEFT JOIN bookings b ON b.booking_id = bi.booking_id
+ WHERE tt.qty_cap IS NOT NULL
+ GROUP BY e.title, tt.name, tt.qty_cap;
+
+-- 15. Organizers ranked by net revenue (RANK OVER the summary view)
+SELECT org_name, org_type, events_hosted, revenue,
+       RANK() OVER (ORDER BY revenue DESC) AS rnk
+  FROM v_organizer_summary;
+
+-- 16. A refundable amount, the way the customer's Cancel button sees it
+SELECT booking_id, ref, total, refunded_amount, fn_refundable_amount(booking_id) AS refundable_now
+  FROM bookings
+ WHERE event_id = 101 AND status = 'CONFIRMED'
+ FETCH FIRST 5 ROWS ONLY;
+
+-- 17. Cancel an event in one transaction (every booking refunded, ticket holders told)
+-- VARIABLE n NUMBER; VARIABLE amt NUMBER;
+-- EXEC sp_cancel_event(109, 'Heavy rain is forecast and the ground is waterlogged.', 2, :n, :amt);
+-- PRINT n amt;
+

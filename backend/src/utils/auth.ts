@@ -12,6 +12,8 @@ export interface AuthUser {
   role: Role
   status: 'ACTIVE' | 'DISABLED'
   tokenVersion: number
+  /** Organizers: the brand they trade as. */
+  orgName?: string | null
 }
 
 interface JwtPayload {
@@ -34,6 +36,7 @@ export function publicUser(u: AuthUser) {
     fullName: u.fullName,
     email: u.email,
     role: u.role,
+    orgName: u.role === 'ORGANIZER' ? (u.orgName ?? null) : null,
   }
 }
 
@@ -59,10 +62,12 @@ export async function resolveUserFromRequest(req: Request): Promise<AuthUser | n
     ROLE_NAME: Role
     STATUS: 'ACTIVE' | 'DISABLED'
     TOKEN_VERSION: number
+    ORG_NAME: string | null
   }>(
-    `SELECT u.user_id, u.full_name, u.email, r.role_name, u.status, u.token_version
+    `SELECT u.user_id, u.full_name, u.email, r.role_name, u.status, u.token_version, o.org_name
        FROM users u
        JOIN roles r ON r.role_id = u.role_id
+       LEFT JOIN organizers o ON o.user_id = u.user_id
       WHERE u.user_id = :id`,
     { id: payload.sub },
   )
@@ -78,6 +83,7 @@ export async function resolveUserFromRequest(req: Request): Promise<AuthUser | n
     role: row.ROLE_NAME,
     status: row.STATUS,
     tokenVersion: row.TOKEN_VERSION,
+    orgName: row.ORG_NAME ?? null,
   }
 }
 

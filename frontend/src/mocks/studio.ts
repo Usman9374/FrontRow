@@ -7,6 +7,7 @@
 // booking ledger (tickets, reviews) is not reseeded when this shape changes.
 // Clear it with `localStorage.removeItem('frontrow.mockdb.studio')`.
 
+import type { OrganizerType, VenueInfo } from '@/api/schemas'
 import type { VenueKind } from '@/features/venue/types'
 import { generateLayout, layoutStats, type ParamsByKind } from '@/features/venue/generators'
 import { db } from './db'
@@ -18,6 +19,23 @@ export interface CustomVenue {
   city: string
   kind: VenueKind
   params: ParamsByKind[VenueKind]
+  info?: VenueInfo
+  ownerId?: number
+}
+
+/** An organizer's profile (Oracle ORGANIZERS). Seed hosts start from SEED_ORGANIZERS. */
+export interface OrganizerRow {
+  userId: number
+  orgName: string
+  orgType: OrganizerType
+  phone: string
+  city: string
+  website: string
+  bio: string
+  ownsVenue: boolean
+  logoUrl: string | null
+  payout: { bank: string; accountTitle: string; last4: string } | null
+  createdAt: number
 }
 
 export interface CheckInRow {
@@ -38,11 +56,13 @@ interface StudioStore {
   events: DbEvent[]
   venues: CustomVenue[]
   checkIns: CheckInRow[]
+  /** New and edited organizer profiles. */
+  organizers: OrganizerRow[]
   seq: { event: number; venue: number; checkIn: number }
 }
 
 const KEY = 'frontrow.mockdb.studio'
-const VERSION = 1
+const VERSION = 2
 
 function load(): StudioStore {
   try {
@@ -59,6 +79,7 @@ function load(): StudioStore {
     events: [],
     venues: [],
     checkIns: [],
+    organizers: [],
     seq: { event: 1000, venue: 100, checkIn: 1 },
   }
 }
@@ -83,6 +104,8 @@ export function registerVenue(v: CustomVenue): DbVenue {
     kind: v.kind,
     city: v.city,
     capacity: layoutStats(layout).capacity,
+    info: v.info,
+    ownerId: v.ownerId,
   }
   const i = db.venues.findIndex((x) => x.id === v.id)
   if (i >= 0) db.venues[i] = row

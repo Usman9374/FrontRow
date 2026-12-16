@@ -26,6 +26,7 @@ const STATUSES = [
   { value: 'REJECTED', label: 'Changes requested' },
   { value: 'PUBLISHED', label: 'On sale' },
   { value: 'COMPLETED', label: 'Completed' },
+  { value: 'CANCELLED', label: 'Cancelled' },
 ]
 
 export function StudioEventsPage() {
@@ -120,11 +121,9 @@ export function StudioEventsPage() {
               <Icon name="send" size={14} /> Submit
             </Button>
           )}
-          {(e.status === 'PUBLISHED' || e.status === 'COMPLETED') && (
-            <Link to={`/studio/events/${e.id}/bookings`} className={buttonClass('ghost', 'sm')}>
-              <Icon name="users" size={14} /> Attendees
-            </Link>
-          )}
+          <Link to={`/studio/events/${e.id}`} className={buttonClass('outline', 'sm')}>
+            <Icon name="users" size={14} /> Manage
+          </Link>
           {e.status !== 'COMPLETED' && e.status !== 'CANCELLED' && (
             <Link
               to={`/studio/events/${e.id}/edit`}

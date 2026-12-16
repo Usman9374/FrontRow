@@ -7,6 +7,7 @@ import { eventsRouter } from './routes/events.js'
 import { favouritesRouter } from './routes/favourites.js'
 import { gateRouter } from './routes/gate.js'
 import { holdsRouter } from './routes/holds.js'
+import { organizerRouter } from './routes/organizer.js'
 import { reviewsRouter } from './routes/reviews.js'
 import { studioRouter } from './routes/studio.js'
 import { attachOptionalUser } from './utils/auth.js'
@@ -66,6 +67,8 @@ export function createApp() {
   app.use('/api', bookingsRouter)
   app.use('/api', favouritesRouter)
   app.use('/api', reviewsRouter)
+  // Before studioRouter: /studio/events/:id/overview etc. must not hit /studio/events/:id.
+  app.use('/api', organizerRouter)
   app.use('/api', studioRouter)
   app.use('/api', gateRouter)
   app.use('/api', adminRouter)

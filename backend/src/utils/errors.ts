@@ -97,6 +97,20 @@ export function mapOracleError(err: unknown): AppError | null {
     case 20031:
     case 20032:
       return new AppError(422, 'SALE_CLOSED', msg)
+    case 20040:
+      return new AppError(422, 'SALES_PAUSED', msg)
+    case 20041:
+      return new AppError(409, 'TIER_SOLD_OUT', msg)
+    case 20042:
+      return new AppError(422, 'TIER_HIDDEN', msg)
+    case 20043:
+      return new AppError(422, 'VALIDATION', msg, 'amount')
+    case 20044:
+      return new AppError(422, 'TICKET_USED', msg)
+    case 20045:
+      return new AppError(409, 'BAD_STATUS', msg)
+    case 20046:
+      return new AppError(409, 'SEAT_TAKEN', msg, 'qty')
     case 1: // ORA-00001: unique constraint violated
       if (e.message?.toUpperCase().includes('UQ_USERS_EMAIL')) {
         return new AppError(409, 'EMAIL_TAKEN', 'An account with this email already exists.', 'email')

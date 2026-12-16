@@ -1,4 +1,9 @@
 import { z } from 'zod'
+import { checkDetails, EventDetails, TierExtras, VenueInfo } from './organizer.contract.js'
+
+// Host sign-up, event details and the booking-management bodies are shared with the
+// frontend byte for byte (organizer.contract.ts).
+export * from './organizer.contract.js'
 
 export const Role = z.enum(['CUSTOMER', 'ORGANIZER', 'STAFF', 'ADMIN'])
 export type Role = z.infer<typeof Role>
@@ -30,15 +35,6 @@ export type VenueKind = z.infer<typeof VenueKind>
 export const LoginBody = z.object({
   email: z.email('Enter a valid email address.'),
   password: z.string().min(1, 'Enter your password.'),
-})
-
-export const RegisterBody = z.object({
-  fullName: z.string().trim().min(2, 'Tell us your name (at least 2 characters).').max(80),
-  email: z.email('Enter a valid email address.'),
-  password: z
-    .string()
-    .min(8, 'Use at least 8 characters.')
-    .regex(/[0-9]/, 'Include at least one number.'),
 })
 
 export const HoldBody = z.object({
@@ -127,8 +123,10 @@ export const EventFormBody = z
         name: z.string().trim().min(3, 'Name the venue (at least 3 characters).').max(80),
         city: z.string().trim().min(2, 'Which city is the venue in?').max(40),
         params: z.record(z.string(), z.unknown()),
+        info: VenueInfo,
       }),
     ]),
+    details: EventDetails,
     tiers: z
       .array(
         z.object({
@@ -139,6 +137,7 @@ export const EventFormBody = z
             .int('Use whole rupees.')
             .positive('Price must be above zero.')
             .max(100_000_000, 'That price is too high.'),
+          ...TierExtras.shape,
         }),
       )
       .min(1, 'Add at least one ticket tier.'),
@@ -169,6 +168,7 @@ export const EventFormBody = z
         path: ['saleEnd'],
         message: 'Sales must close before the event starts.',
       })
+    checkDetails(v.details, v, (path, message) => ctx.addIssue({ code: 'custom', path, message }))
     const keys = v.tiers.map((x) => x.tierKey)
     if (new Set(keys).size !== keys.length)
       ctx.addIssue({

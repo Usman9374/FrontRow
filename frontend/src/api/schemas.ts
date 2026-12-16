@@ -1,4 +1,14 @@
 import { z } from 'zod'
+import {
+  checkDetails,
+  EventDetails,
+  OrganizerType,
+  RefundPolicy,
+  TierExtras,
+  VenueInfo,
+} from './organizer.contract'
+
+export * from './organizer.contract'
 
 // The API contract (docs/ORACLE_HANDOFF.md#api-contract). Every response is parsed
 // through these, so a backend that drifts from the contract fails loudly in dev.
@@ -19,6 +29,8 @@ export const User = z.object({
   fullName: z.string(),
   email: z.string(),
   role: Role,
+  /** Organizers: the brand they trade as. */
+  orgName: opt(z.string()),
 })
 export type User = z.infer<typeof User>
 
@@ -59,6 +71,9 @@ export const Tier = z.object({
   name: z.string(),
   /** Paisa. */
   price: z.number().int().nonnegative(),
+  cap: z.number().int().positive().nullish(),
+  perks: z.string().nullish(),
+  visibility: TierExtras.shape.visibility.nullish(),
 })
 export type Tier = z.infer<typeof Tier>
 
@@ -86,6 +101,13 @@ export const Event = z.object({
   organizerName: opt(z.string()),
   /** Picked for the landing page. */
   featured: opt(z.boolean()),
+  organizerId: z.number().nullish(),
+  /** Lineup, policies, FAQs… Older events may have none. */
+  details: EventDetails.nullish(),
+  venueInfo: VenueInfo.nullish(),
+  /** The organizer stopped sales for now. */
+  salesPaused: z.boolean().nullish(),
+  cancelReason: z.string().nullish(),
 })
 export type Event = z.infer<typeof Event>
 
@@ -103,16 +125,6 @@ export const LoginBody = z.object({
   password: z.string().min(1, 'Enter your password.'),
 })
 export type LoginBody = z.infer<typeof LoginBody>
-
-export const RegisterBody = z.object({
-  fullName: z.string().trim().min(2, 'Tell us your name (at least 2 characters).').max(80),
-  email: z.email('Enter a valid email address.'),
-  password: z
-    .string()
-    .min(8, 'Use at least 8 characters.')
-    .regex(/[0-9]/, 'Include at least one number.'),
-})
-export type RegisterBody = z.infer<typeof RegisterBody>
 
 // Venue layout (ROADMAP §3). Fetched once per event and cached.
 const Point = z.object({ x: z.number(), y: z.number() })
@@ -284,7 +296,7 @@ export const Booking = z.object({
   id: z.number(),
   ref: z.string(),
   clientRequestId: z.string(),
-  status: z.enum(['CONFIRMED', 'CANCELLED']),
+  status: z.enum(['CONFIRMED', 'CANCELLED', 'REFUNDED']),
   eventId: z.number(),
   event: EventSummary,
   attendee: AttendeeView,
@@ -297,6 +309,12 @@ export const Booking = z.object({
   cancelledAt: z.string().nullable(),
   canCancel: z.boolean(),
   cancelBlockedReason: z.string().nullable(),
+  /** Paisa already given back (organizer refunds, or a cancelled event). */
+  refundedAmount: opt(z.number()),
+  refundPolicy: opt(RefundPolicy),
+  /** Why the organizer refunded it, if they did. */
+  refundReason: opt(z.string()),
+  source: opt(z.enum(['ONLINE', 'COMP'])),
   tickets: z.array(Ticket),
   /** true when this is the saved result of an earlier request with the same id. */
   replayed: z.boolean(),
@@ -418,8 +436,10 @@ export const EventFormBody = z
         name: z.string().trim().min(3, 'Name the venue (at least 3 characters).').max(80),
         city: z.string().trim().min(2, 'Which city is the venue in?').max(40),
         params: z.record(z.string(), z.unknown()),
+        info: VenueInfo,
       }),
     ]),
+    details: EventDetails,
     tiers: z
       .array(
         z.object({
@@ -430,6 +450,7 @@ export const EventFormBody = z
             .int('Use whole rupees.')
             .positive('Price must be above zero.')
             .max(100_000_000, 'That price is too high.'),
+          ...TierExtras.shape,
         }),
       )
       .min(1, 'Add at least one ticket tier.'),
@@ -460,6 +481,7 @@ export const EventFormBody = z
         path: ['saleEnd'],
         message: 'Sales must close before the event starts.',
       })
+    checkDetails(v.details, v, (path, message) => ctx.addIssue({ code: 'custom', path, message }))
     const keys = v.tiers.map((x) => x.tierKey)
     if (new Set(keys).size !== keys.length)
       ctx.addIssue({
@@ -485,6 +507,9 @@ export const StudioEvent = Event.extend({
   checkedIn: z.number(),
   /** Venue and tiers are fixed once the event is published. */
   venueLocked: z.boolean(),
+  /** Paisa refunded so far. */
+  refunded: z.number().nullish(),
+  comps: z.number().nullish(),
 })
 export type StudioEvent = z.infer<typeof StudioEvent>
 export const StudioEventList = z.object({ items: z.array(StudioEvent) })
@@ -496,6 +521,12 @@ export const StudioVenue = z.object({
   city: z.string(),
   capacity: z.number(),
   tierKeys: z.array(TierKey),
+  info: opt(VenueInfo),
+  /** Set for venues an organizer built and owns; they can edit them. */
+  ownerId: opt(z.number()),
+  params: opt(z.record(z.string(), z.unknown())),
+  /** How many events use this venue. */
+  events: opt(z.number()),
 })
 export type StudioVenue = z.infer<typeof StudioVenue>
 export const StudioVenueList = z.object({ items: z.array(StudioVenue) })
@@ -555,6 +586,8 @@ export type Report = z.infer<typeof Report>
 export type ReportType = Report['type']
 
 export const AttendeeRow = z.object({
+  /** The booking id, for refunds and details. Synthetic history rows have none. */
+  id: opt(z.number()),
   ref: z.string(),
   name: z.string(),
   email: z.string(),
@@ -562,8 +595,10 @@ export const AttendeeRow = z.object({
   tierName: z.string(),
   qty: z.number(),
   total: z.number(),
-  status: z.enum(['CONFIRMED', 'CANCELLED']),
+  status: z.enum(['CONFIRMED', 'CANCELLED', 'REFUNDED']),
   checkedIn: z.number(),
+  refundedAmount: opt(z.number()),
+  source: opt(z.enum(['ONLINE', 'COMP'])),
   createdAt: z.string(),
   /** Mock only: a made-up history row. The real backend can leave it out. */
   synthetic: z.boolean().default(false),
@@ -664,3 +699,173 @@ export type AdminStats = z.infer<typeof AdminStats>
 export const RejectBody = z.object({
   reason: z.string().trim().min(5, 'Tell the organizer why (at least 5 characters).').max(300),
 })
+
+// ── Organizer profiles and booking management ───────────────────────────────────────
+
+export const OrganizerProfile = z.object({
+  userId: z.number(),
+  fullName: z.string(),
+  email: z.string(),
+  orgName: z.string(),
+  orgType: OrganizerType,
+  phone: z.string(),
+  city: z.string(),
+  website: z.string(),
+  bio: z.string(),
+  ownsVenue: z.boolean(),
+  logoUrl: z.string().nullable(),
+  payout: z.object({ bank: z.string(), accountTitle: z.string(), last4: z.string() }).nullable(),
+  createdAt: z.string(),
+  /** Onboarding checklist. */
+  steps: z.object({
+    profile: z.boolean(),
+    venue: z.boolean(),
+    event: z.boolean(),
+    payout: z.boolean(),
+  }),
+})
+export type OrganizerProfile = z.infer<typeof OrganizerProfile>
+
+export const OrganizerPublic = z.object({
+  id: z.number(),
+  orgName: z.string(),
+  orgType: OrganizerType,
+  city: z.string(),
+  bio: z.string(),
+  website: z.string(),
+  logoUrl: z.string().nullable(),
+  since: z.string(),
+  eventsHosted: z.number(),
+  ticketsSold: z.number(),
+  upcoming: z.array(Event),
+  past: z.array(Event),
+})
+export type OrganizerPublic = z.infer<typeof OrganizerPublic>
+
+export const RefundRow = z.object({
+  id: z.number(),
+  amount: z.number(),
+  reason: z.string(),
+  byName: z.string(),
+  createdAt: z.string(),
+})
+
+export const ManagedBooking = z.object({
+  id: z.number(),
+  ref: z.string(),
+  status: z.enum(['CONFIRMED', 'CANCELLED', 'REFUNDED']),
+  source: z.enum(['ONLINE', 'COMP']),
+  attendee: AttendeeView,
+  items: z.array(HoldItem),
+  subtotal: z.number(),
+  discount: z.number(),
+  total: z.number(),
+  refundedAmount: z.number(),
+  promoCode: z.string().nullable(),
+  createdAt: z.string(),
+  cancelledAt: z.string().nullable(),
+  note: z.string().nullable(),
+  tickets: z.array(
+    z.object({
+      code: z.string(),
+      status: Ticket.shape.status,
+      seat: z.string(),
+      tierName: z.string(),
+      usedAt: z.string().nullable(),
+    }),
+  ),
+  refunds: z.array(RefundRow),
+})
+export type ManagedBooking = z.infer<typeof ManagedBooking>
+
+export const TierBreakdown = z.object({
+  tierKey: TierKey,
+  name: z.string(),
+  price: z.number(),
+  cap: z.number().nullable(),
+  capacity: z.number(),
+  sold: z.number(),
+  comps: z.number(),
+  blocked: z.number(),
+  revenue: z.number(),
+})
+export const SeatBlock = z.object({
+  id: z.number(),
+  label: z.string(),
+  zoneId: z.string(),
+  zoneName: z.string(),
+  seats: z.number(),
+  createdAt: z.string(),
+})
+export type SeatBlock = z.infer<typeof SeatBlock>
+
+export const StudioPromo = z.object({
+  id: z.number(),
+  code: z.string(),
+  eventId: z.number().nullable(),
+  kind: z.enum(['PERCENT', 'FIXED']),
+  amount: z.number(),
+  usageLimit: z.number(),
+  usedCount: z.number(),
+  validFrom: z.string(),
+  validTo: z.string(),
+  active: z.boolean(),
+  /** Paisa off given so far. */
+  discountGiven: z.number(),
+})
+export type StudioPromo = z.infer<typeof StudioPromo>
+
+export const Announcement = z.object({
+  id: z.number(),
+  eventId: z.number(),
+  eventTitle: z.string(),
+  title: z.string(),
+  body: z.string(),
+  fromName: z.string(),
+  sentTo: z.number(),
+  createdAt: z.string(),
+})
+export type Announcement = z.infer<typeof Announcement>
+export const AnnouncementList = z.object({ items: z.array(Announcement) })
+
+export const Payout = z.object({
+  eventId: z.number(),
+  eventTitle: z.string(),
+  startsAt: z.string(),
+  eventStatus: Event.shape.status,
+  status: z.enum(['SCHEDULED', 'PAID', 'NONE']),
+  tickets: z.number(),
+  gross: z.number(),
+  refunds: z.number(),
+  platformFee: z.number(),
+  processingFee: z.number(),
+  net: z.number(),
+  /** When it was (or will be) paid: 3 days after the event. */
+  payDate: z.string().nullable(),
+})
+export type Payout = z.infer<typeof Payout>
+export const PayoutList = z.object({
+  items: z.array(Payout),
+  totals: z.object({ gross: z.number(), net: z.number(), paid: z.number(), scheduled: z.number() }),
+  account: z.object({ bank: z.string(), accountTitle: z.string(), last4: z.string() }).nullable(),
+})
+export type PayoutList = z.infer<typeof PayoutList>
+
+export const EventOverview = z.object({
+  event: StudioEvent,
+  tiers: z.array(TierBreakdown),
+  blocks: z.array(SeatBlock),
+  zones: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      tierKey: TierKey,
+      standing: z.boolean(),
+      free: z.number(),
+    }),
+  ),
+  payout: Payout,
+  promos: z.array(StudioPromo),
+  announcements: z.array(Announcement),
+})
+export type EventOverview = z.infer<typeof EventOverview>

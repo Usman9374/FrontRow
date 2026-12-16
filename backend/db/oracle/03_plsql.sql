@@ -29,6 +29,10 @@ BEGIN
     RAISE_APPLICATION_ERROR(-20020, 'That code is not valid for this event.');
   END IF;
 
+  IF v_promo.active = 'N' THEN
+    RAISE_APPLICATION_ERROR(-20020, 'That promo code is paused right now.');
+  END IF;
+
   IF SYSTIMESTAMP < v_promo.valid_from OR SYSTIMESTAMP > v_promo.valid_to THEN
     RAISE_APPLICATION_ERROR(-20020, 'That promo code has expired.');
   END IF;
@@ -226,6 +230,7 @@ CREATE OR REPLACE PROCEDURE sp_hold_seats (
   v_starts_at   events.starts_at%TYPE;
   v_max_order   events.max_per_order%TYPE;
   v_venue_id    events.venue_id%TYPE;
+  v_paused      events.sales_paused%TYPE;
 
   v_seat_count    NUMBER := 0;
   v_standing_qty  NUMBER := 0;
@@ -266,8 +271,8 @@ BEGIN
 
   -- 2) Verify event exists, is PUBLISHED, and is inside the sale window
   BEGIN
-    SELECT status, sale_start, sale_end, starts_at, max_per_order, venue_id
-      INTO v_ev_status, v_sale_start, v_sale_end, v_starts_at, v_max_order, v_venue_id
+    SELECT status, sale_start, sale_end, starts_at, max_per_order, venue_id, sales_paused
+      INTO v_ev_status, v_sale_start, v_sale_end, v_starts_at, v_max_order, v_venue_id, v_paused
       FROM events
      WHERE event_id = p_event_id;
   EXCEPTION
@@ -277,6 +282,10 @@ BEGIN
 
   IF v_ev_status <> 'PUBLISHED' THEN
     RAISE_APPLICATION_ERROR(-20014, 'That event is not on sale.');
+  END IF;
+
+  IF v_paused = 'Y' THEN
+    RAISE_APPLICATION_ERROR(-20040, 'The organizer has paused ticket sales for now. Try again later.');
   END IF;
 
   IF SYSTIMESTAMP < v_sale_start THEN
@@ -567,6 +576,35 @@ BEGIN
 
   UPDATE holds SET subtotal = v_subtotal WHERE hold_id = v_hold_id;
 
+  -- Organizer tier rules: hidden tiers are guest-list only; capped tiers stop at the cap
+  -- (confirmed tickets + live holds, this one included). Raising here rolls the hold back.
+  FOR r_t IN (
+    SELECT tt.tier_id, tt.name, tt.qty_cap, tt.visibility
+      FROM ticket_tiers tt
+     WHERE tt.tier_id IN (SELECT tier_id FROM hold_items WHERE hold_id = v_hold_id)
+       FOR UPDATE OF tt.qty_cap
+  ) LOOP
+    IF r_t.visibility = 'HIDDEN' THEN
+      RAISE_APPLICATION_ERROR(-20042, r_t.name || ' tickets are not on public sale.');
+    END IF;
+    IF r_t.qty_cap IS NOT NULL THEN
+      DECLARE
+        v_used NUMBER;
+      BEGIN
+        SELECT NVL(SUM(qty), 0) INTO v_used FROM (
+          SELECT bi.qty FROM booking_items bi JOIN bookings b ON b.booking_id = bi.booking_id
+           WHERE bi.tier_id = r_t.tier_id AND b.status = 'CONFIRMED'
+          UNION ALL
+          SELECT hi.qty FROM hold_items hi JOIN holds h ON h.hold_id = hi.hold_id
+           WHERE hi.tier_id = r_t.tier_id AND h.status = 'ACTIVE' AND h.hold_until > SYSTIMESTAMP
+        );
+        IF v_used > r_t.qty_cap THEN
+          RAISE_APPLICATION_ERROR(-20041, r_t.name || ' has sold out.');
+        END IF;
+      END;
+    END IF;
+  END LOOP;
+
   SELECT full_name INTO v_user_name FROM users WHERE user_id = p_user_id;
 
   INSERT INTO audit_log (
@@ -854,12 +892,15 @@ CREATE OR REPLACE PROCEDURE sp_cancel_booking (
   v_status    bookings.status%TYPE;
   v_event_id  bookings.event_id%TYPE;
   v_starts_at events.starts_at%TYPE;
+  v_policy    events.refund_policy%TYPE;
+  v_source    bookings.source%TYPE;
+  v_back      NUMBER;
   v_used_cnt  NUMBER;
   v_new_ver   NUMBER;
 BEGIN
   BEGIN
-    SELECT b.status, b.event_id, e.starts_at
-      INTO v_status, v_event_id, v_starts_at
+    SELECT b.status, b.event_id, e.starts_at, e.refund_policy, b.source
+      INTO v_status, v_event_id, v_starts_at, v_policy, v_source
       FROM bookings b
       JOIN events e ON e.event_id = b.event_id
      WHERE b.booking_id = p_booking_id
@@ -873,9 +914,22 @@ BEGIN
   IF v_status = 'CANCELLED' THEN
     RAISE_APPLICATION_ERROR(-20008, 'This booking is already cancelled.');
   END IF;
+  IF v_status = 'REFUNDED' THEN
+    RAISE_APPLICATION_ERROR(-20008, 'This booking was refunded by the organizer.');
+  END IF;
+  IF v_source = 'COMP' THEN
+    RAISE_APPLICATION_ERROR(-20009, 'Guest-list tickets can''t be cancelled here. Contact the organizer.');
+  END IF;
 
-  IF v_starts_at - NUMTODSINTERVAL(48, 'HOUR') < SYSTIMESTAMP THEN
-    RAISE_APPLICATION_ERROR(-20009, 'Bookings can only be cancelled up to 48 hours before the event.');
+  -- The event's refund policy decides the cut-off.
+  IF v_policy = 'NONE' THEN
+    RAISE_APPLICATION_ERROR(-20009, 'Tickets for this event are non-refundable.');
+  ELSIF v_policy = '7D' AND v_starts_at - NUMTODSINTERVAL(7, 'DAY') < SYSTIMESTAMP THEN
+    RAISE_APPLICATION_ERROR(-20009, 'Refunds up to 7 days before, so this booking can no longer be cancelled.');
+  ELSIF v_policy = '48H' AND v_starts_at - NUMTODSINTERVAL(48, 'HOUR') < SYSTIMESTAMP THEN
+    RAISE_APPLICATION_ERROR(-20009, 'Refunds up to 48 hours before, so this booking can no longer be cancelled.');
+  ELSIF v_policy = 'ALWAYS' AND v_starts_at < SYSTIMESTAMP THEN
+    RAISE_APPLICATION_ERROR(-20009, 'The event has started, so this booking can no longer be cancelled.');
   END IF;
 
   SELECT COUNT(*)
@@ -889,10 +943,17 @@ BEGIN
     RAISE_APPLICATION_ERROR(-20011, 'A ticket from this booking has already been scanned at the gate.');
   END IF;
 
+  SELECT total - refunded_amount INTO v_back FROM bookings WHERE booking_id = p_booking_id;
+  IF v_back > 0 THEN
+    INSERT INTO refunds (booking_id, event_id, amount, reason, actor_id)
+    VALUES (p_booking_id, v_event_id, v_back, 'Cancelled by the customer', p_user_id);
+  END IF;
+
   -- Update status -> fires trg_bookings_au_audit
   UPDATE bookings
      SET status = 'CANCELLED',
-         cancelled_at = SYSTIMESTAMP
+         cancelled_at = SYSTIMESTAMP,
+         refunded_amount = total
    WHERE booking_id = p_booking_id;
 
   UPDATE tickets
@@ -1090,4 +1151,322 @@ EXCEPTION
     -- Ignore if current DB user lacks CREATE JOB privilege; API also enforces expiry on read/hold.
     DBMS_OUTPUT.PUT_LINE('Scheduler job skipped: ' || SQLERRM);
 END;
+/
+
+-- ============================================================================
+-- Organizer side: refunds, cancelling an event, guest-list tickets, payouts
+-- ============================================================================
+
+-- 12. Function: fn_refundable_amount
+-- What a customer would get back if they cancelled now (0 when the policy says no).
+CREATE OR REPLACE FUNCTION fn_refundable_amount (p_booking_id IN NUMBER) RETURN NUMBER IS
+  v_left   NUMBER;
+  v_status bookings.status%TYPE;
+  v_source bookings.source%TYPE;
+  v_policy events.refund_policy%TYPE;
+  v_start  events.starts_at%TYPE;
+BEGIN
+  SELECT b.total - b.refunded_amount, b.status, b.source, e.refund_policy, e.starts_at
+    INTO v_left, v_status, v_source, v_policy, v_start
+    FROM bookings b JOIN events e ON e.event_id = b.event_id
+   WHERE b.booking_id = p_booking_id;
+  IF v_status <> 'CONFIRMED' OR v_source = 'COMP' OR v_policy = 'NONE' THEN
+    RETURN 0;
+  END IF;
+  IF (v_policy = '7D' AND v_start - NUMTODSINTERVAL(7, 'DAY') < SYSTIMESTAMP)
+     OR (v_policy = '48H' AND v_start - NUMTODSINTERVAL(48, 'HOUR') < SYSTIMESTAMP)
+     OR (v_policy = 'ALWAYS' AND v_start < SYSTIMESTAMP) THEN
+    RETURN 0;
+  END IF;
+  RETURN v_left;
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    RETURN 0;
+END fn_refundable_amount;
+/
+
+-- 13. Procedure: sp_refund_booking
+-- The organizer gives money back. p_full = 1 also voids the tickets, frees the seats and
+-- returns the promo use; a partial refund keeps the tickets valid. Runs in the caller's
+-- transaction when p_commit = 0 (sp_cancel_event refunds many bookings in one).
+CREATE OR REPLACE PROCEDURE sp_refund_booking (
+  p_booking_id IN NUMBER,
+  p_amount     IN NUMBER,
+  p_reason     IN VARCHAR2,
+  p_actor_id   IN NUMBER,
+  p_full       IN NUMBER,
+  p_commit     IN NUMBER DEFAULT 1
+) IS
+  v_b        bookings%ROWTYPE;
+  v_left     NUMBER;
+  v_give     NUMBER;
+  v_used     NUMBER;
+  v_new_ver  NUMBER;
+  v_actor    users.full_name%TYPE;
+BEGIN
+  BEGIN
+    SELECT * INTO v_b FROM bookings WHERE booking_id = p_booking_id FOR UPDATE;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(-20007, 'That booking does not exist.');
+  END;
+  IF v_b.status <> 'CONFIRMED' THEN
+    RAISE_APPLICATION_ERROR(-20043, 'This booking is already cancelled or refunded.');
+  END IF;
+
+  v_left := v_b.total - v_b.refunded_amount;
+  IF p_amount > v_left AND v_left > 0 THEN
+    RAISE_APPLICATION_ERROR(-20043, 'At most Rs ' || TO_CHAR(ROUND(v_left / 100), 'FM999G999G999') || ' is left to refund.');
+  END IF;
+  v_give := LEAST(GREATEST(p_amount, 0), v_left);
+
+  IF p_full = 1 THEN
+    SELECT COUNT(*) INTO v_used
+      FROM tickets t JOIN booking_items bi ON bi.item_id = t.item_id
+     WHERE bi.booking_id = p_booking_id AND t.status = 'USED';
+    IF v_used > 0 AND p_commit = 1 THEN
+      RAISE_APPLICATION_ERROR(-20044, 'A ticket from this booking was already scanned. Give a partial refund instead.');
+    END IF;
+    v_give := v_left;
+  END IF;
+
+  IF v_give > 0 THEN
+    INSERT INTO refunds (booking_id, event_id, amount, reason, actor_id)
+    VALUES (p_booking_id, v_b.event_id, v_give, SUBSTR(p_reason, 1, 200), p_actor_id);
+  END IF;
+
+  UPDATE bookings
+     SET refunded_amount = refunded_amount + v_give,
+         status = CASE WHEN p_full = 1 THEN 'REFUNDED' ELSE status END,
+         cancelled_at = CASE WHEN p_full = 1 THEN SYSTIMESTAMP ELSE cancelled_at END
+   WHERE booking_id = p_booking_id;
+
+  IF p_full = 1 THEN
+    UPDATE tickets SET status = 'CANCELLED'
+     WHERE item_id IN (SELECT item_id FROM booking_items WHERE booking_id = p_booking_id)
+       AND status = 'VALID';
+
+    UPDATE events SET seat_version = seat_version + 1
+     WHERE event_id = v_b.event_id
+     RETURNING seat_version INTO v_new_ver;
+
+    INSERT INTO seat_changes (event_id, version, seat_ext_id, status)
+    SELECT v_b.event_id, v_new_ver, s.ext_id, 'available'
+      FROM booking_items bi JOIN seats s ON s.seat_id = bi.seat_id
+     WHERE bi.booking_id = p_booking_id;
+
+    UPDATE event_seats
+       SET status = 'available', hold_id = NULL, hold_until = NULL, version = v_new_ver
+     WHERE event_id = v_b.event_id
+       AND seat_id IN (SELECT seat_id FROM booking_items WHERE booking_id = p_booking_id AND seat_id IS NOT NULL);
+
+    IF v_b.promo_id IS NOT NULL THEN
+      UPDATE promo_codes SET used_count = GREATEST(used_count - 1, 0) WHERE promo_id = v_b.promo_id;
+    END IF;
+  END IF;
+
+  SELECT full_name INTO v_actor FROM users WHERE user_id = p_actor_id;
+  INSERT INTO audit_log (actor_id, actor_name, action, entity, entity_id, client_request_id, details)
+  VALUES (
+    p_actor_id, v_actor,
+    CASE WHEN p_full = 1 THEN 'BOOKING_REFUNDED' ELSE 'BOOKING_PARTIAL_REFUND' END,
+    'BOOKING', v_b.ref, NULL,
+    SUBSTR('Rs ' || TO_CHAR(ROUND(v_give / 100), 'FM999G999G999') || ': ' || p_reason, 1, 500)
+  );
+
+  IF p_commit = 1 THEN
+    COMMIT;
+  END IF;
+EXCEPTION
+  WHEN OTHERS THEN
+    IF p_commit = 1 THEN
+      ROLLBACK;
+    END IF;
+    RAISE;
+END sp_refund_booking;
+/
+
+-- 14. Procedure: sp_cancel_event (explicit cursor over every live booking, one transaction)
+-- Cancels the event, refunds every confirmed booking in full, ends live holds and tells
+-- ticket holders. All or nothing: any failure rolls the whole cancellation back.
+CREATE OR REPLACE PROCEDURE sp_cancel_event (
+  p_event_id IN NUMBER,
+  p_reason   IN VARCHAR2,
+  p_actor_id IN NUMBER,
+  o_bookings OUT NUMBER,
+  o_refunded OUT NUMBER
+) IS
+  CURSOR c_live IS
+    SELECT booking_id, total - refunded_amount AS left_amount
+      FROM bookings
+     WHERE event_id = p_event_id AND status = 'CONFIRMED'
+       FOR UPDATE;
+  v_status   events.status%TYPE;
+  v_title    events.title%TYPE;
+  v_org      events.organizer_user_id%TYPE;
+  v_holders  NUMBER;
+  v_actor    users.full_name%TYPE;
+BEGIN
+  SELECT status, title, organizer_user_id INTO v_status, v_title, v_org
+    FROM events WHERE event_id = p_event_id FOR UPDATE;
+  IF v_status IN ('CANCELLED', 'COMPLETED') THEN
+    RAISE_APPLICATION_ERROR(-20045, 'This event is already ' || LOWER(v_status) || '.');
+  END IF;
+
+  SELECT COUNT(DISTINCT user_id) INTO v_holders
+    FROM bookings WHERE event_id = p_event_id AND status = 'CONFIRMED' AND source = 'ONLINE';
+
+  o_bookings := 0;
+  o_refunded := 0;
+  FOR r IN c_live LOOP
+    sp_refund_booking(r.booking_id, r.left_amount, 'Event cancelled by the organizer', p_actor_id, 1, 0);
+    o_bookings := o_bookings + 1;
+    o_refunded := o_refunded + r.left_amount;
+  END LOOP;
+
+  UPDATE holds SET status = 'RELEASED' WHERE event_id = p_event_id AND status = 'ACTIVE';
+  UPDATE event_seats SET status = 'available', hold_id = NULL, hold_until = NULL
+   WHERE event_id = p_event_id AND status = 'held';
+
+  UPDATE events
+     SET status = 'CANCELLED', sales_paused = 'N', cancel_reason = SUBSTR(p_reason, 1, 300)
+   WHERE event_id = p_event_id;
+
+  INSERT INTO announcements (event_id, from_user_id, title, body, sent_to)
+  VALUES (
+    p_event_id, v_org, SUBSTR(v_title || ' is cancelled', 1, 80),
+    SUBSTR(p_reason || CHR(10) || CHR(10) || 'Your booking has been refunded in full.', 1, 1000),
+    v_holders
+  );
+
+  SELECT full_name INTO v_actor FROM users WHERE user_id = p_actor_id;
+  INSERT INTO audit_log (actor_id, actor_name, action, entity, entity_id, client_request_id, details)
+  VALUES (
+    p_actor_id, v_actor, 'EVENT_CANCELLED', 'EVENT', TO_CHAR(p_event_id), NULL,
+    SUBSTR(v_title || ': ' || o_bookings || ' bookings, Rs ' || TO_CHAR(ROUND(o_refunded / 100), 'FM999G999G999') || ' refunded', 1, 500)
+  );
+  COMMIT;
+EXCEPTION
+  WHEN OTHERS THEN
+    ROLLBACK;
+    RAISE;
+END sp_cancel_event;
+/
+
+-- 15. Procedure: sp_issue_comp
+-- Free guest-list tickets: takes the first free seats (or standing places) in a tier,
+-- inserts a COMP booking of total 0 with its items and tickets, and marks the seats sold.
+CREATE OR REPLACE PROCEDURE sp_issue_comp (
+  p_event_id IN NUMBER,
+  p_tier_key IN VARCHAR2,
+  p_qty      IN NUMBER,
+  p_name     IN VARCHAR2,
+  p_email    IN VARCHAR2,
+  p_note     IN VARCHAR2,
+  p_actor_id IN NUMBER,
+  o_booking_id OUT NUMBER
+) IS
+  v_tier_id  ticket_tiers.tier_id%TYPE;
+  v_left     NUMBER := p_qty;
+  v_new_ver  NUMBER;
+  v_item_id  booking_items.item_id%TYPE;
+  v_ref      bookings.ref%TYPE;
+  v_actor    users.full_name%TYPE;
+  v_free     NUMBER;
+BEGIN
+  BEGIN
+    SELECT tier_id INTO v_tier_id FROM ticket_tiers WHERE event_id = p_event_id AND tier_key = p_tier_key;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(-20046, 'This event has no such tier.');
+  END;
+
+  UPDATE events SET seat_version = seat_version + 1
+   WHERE event_id = p_event_id RETURNING seat_version INTO v_new_ver;
+
+  INSERT INTO bookings (
+    ref, client_request_id, request_hash, user_id, event_id, status, attendee_name,
+    attendee_email, attendee_phone, subtotal, discount, total, source, note
+  ) VALUES (
+    'BK-C' || TO_CHAR(seq_hold_id.NEXTVAL), RAWTOHEX(SYS_GUID()), 'comp', p_actor_id, p_event_id,
+    'CONFIRMED', p_name, LOWER(p_email), '03000000000', 0, 0, 0, 'COMP', NVL(p_note, 'Guest list')
+  ) RETURNING booking_id, ref INTO o_booking_id, v_ref;
+
+  -- Seats first, in zone/row/seat order.
+  FOR r IN (
+    SELECT es.seat_id, s.zone_id, s.ext_id
+      FROM event_seats es JOIN seats s ON s.seat_id = es.seat_id
+     WHERE es.event_id = p_event_id AND es.tier_id = v_tier_id AND es.status = 'available'
+     ORDER BY s.zone_id, s.seat_id
+     FETCH FIRST p_qty ROWS ONLY
+  ) LOOP
+    INSERT INTO booking_items (booking_id, seat_id, zone_id, tier_id, qty, unit_price)
+    VALUES (o_booking_id, r.seat_id, r.zone_id, v_tier_id, 1, 0)
+    RETURNING item_id INTO v_item_id;
+    INSERT INTO tickets (item_id, event_id, seat_id, zone_id, ticket_code, holder_name)
+    VALUES (v_item_id, p_event_id, r.seat_id, r.zone_id,
+            'FR-' || SUBSTR(RAWTOHEX(SYS_GUID()), 1, 4) || '-' || TO_CHAR(MOD(seq_ticket_salt.NEXTVAL, 90) + 10), p_name);
+    UPDATE event_seats SET status = 'sold', version = v_new_ver
+     WHERE event_id = p_event_id AND seat_id = r.seat_id;
+    INSERT INTO seat_changes (event_id, version, seat_ext_id, status) VALUES (p_event_id, v_new_ver, r.ext_id, 'sold');
+    v_left := v_left - 1;
+  END LOOP;
+
+  -- Then standing zones of the tier.
+  IF v_left > 0 THEN
+    FOR z IN (
+      SELECT z.zone_id, z.capacity FROM zones z JOIN events e ON e.venue_id = z.venue_id
+       WHERE e.event_id = p_event_id AND z.is_standing = 'Y' AND z.tier = p_tier_key
+    ) LOOP
+      EXIT WHEN v_left = 0;
+      SELECT z.capacity - NVL(SUM(bi.qty), 0) INTO v_free
+        FROM booking_items bi JOIN bookings b ON b.booking_id = bi.booking_id
+       WHERE bi.zone_id = z.zone_id AND b.event_id = p_event_id AND b.status = 'CONFIRMED';
+      IF v_free > 0 THEN
+        INSERT INTO booking_items (booking_id, seat_id, zone_id, tier_id, qty, unit_price)
+        VALUES (o_booking_id, NULL, z.zone_id, v_tier_id, LEAST(v_free, v_left), 0)
+        RETURNING item_id INTO v_item_id;
+        FOR k IN 1 .. LEAST(v_free, v_left) LOOP
+          INSERT INTO tickets (item_id, event_id, seat_id, zone_id, ticket_code, holder_name)
+          VALUES (v_item_id, p_event_id, NULL, z.zone_id,
+                  'FR-' || SUBSTR(RAWTOHEX(SYS_GUID()), 1, 4) || '-' || TO_CHAR(MOD(seq_ticket_salt.NEXTVAL, 90) + 10), p_name);
+        END LOOP;
+        v_left := v_left - LEAST(v_free, v_left);
+      END IF;
+    END LOOP;
+  END IF;
+
+  IF v_left > 0 THEN
+    RAISE_APPLICATION_ERROR(-20046, 'Not enough free places left in that tier.');
+  END IF;
+
+  SELECT full_name INTO v_actor FROM users WHERE user_id = p_actor_id;
+  INSERT INTO audit_log (actor_id, actor_name, action, entity, entity_id, client_request_id, details)
+  VALUES (p_actor_id, v_actor, 'COMP_ISSUED', 'BOOKING', v_ref, NULL,
+          SUBSTR(p_qty || ' guest tickets for ' || p_name, 1, 500));
+  COMMIT;
+EXCEPTION
+  WHEN OTHERS THEN
+    ROLLBACK;
+    RAISE;
+END sp_issue_comp;
+/
+
+-- 16. Function: fn_event_payout
+-- Net payout in paisa: gross sales − refunds − 2.5% card processing − 5% platform fee
+-- (the platform fee only when the organizer absorbs it; otherwise buyers paid it on top).
+CREATE OR REPLACE FUNCTION fn_event_payout (p_event_id IN NUMBER) RETURN NUMBER IS
+  v_gross  NUMBER;
+  v_refund NUMBER;
+  v_mode   events.fee_mode%TYPE;
+  v_net    NUMBER;
+BEGIN
+  SELECT NVL(SUM(total), 0), NVL(SUM(refunded_amount), 0)
+    INTO v_gross, v_refund
+    FROM bookings
+   WHERE event_id = p_event_id AND source = 'ONLINE' AND status IN ('CONFIRMED', 'REFUNDED', 'CANCELLED');
+  SELECT fee_mode INTO v_mode FROM events WHERE event_id = p_event_id;
+  v_net := v_gross - v_refund;
+  RETURN GREATEST(0, ROUND(v_net - v_net * 0.025 - CASE WHEN v_mode = 'ABSORB' THEN v_net * 0.05 ELSE 0 END));
+END fn_event_payout;
 /

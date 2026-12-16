@@ -31,10 +31,13 @@ authRouter.post('/auth/login', async (req, res, next) => {
       ROLE_NAME: Role
       STATUS: 'ACTIVE' | 'DISABLED'
       TOKEN_VERSION: number
+      ORG_NAME: string | null
     }>(
-      `SELECT u.user_id, u.full_name, u.email, u.password_hash, r.role_name, u.status, u.token_version
+      `SELECT u.user_id, u.full_name, u.email, u.password_hash, r.role_name, u.status, u.token_version,
+              o.org_name
          FROM users u
          JOIN roles r ON r.role_id = u.role_id
+         LEFT JOIN organizers o ON o.user_id = u.user_id
         WHERE u.email = LOWER(:email)`,
       { email: email.trim().toLowerCase() },
     )
@@ -66,6 +69,7 @@ authRouter.post('/auth/login', async (req, res, next) => {
       role: row.ROLE_NAME,
       status: row.STATUS,
       tokenVersion: row.TOKEN_VERSION,
+      orgName: row.ORG_NAME,
     }
     const token = signToken(user)
     return res.status(200).json({ user: publicUser(user), token })
@@ -82,6 +86,9 @@ authRouter.post('/auth/register', async (req, res, next) => {
       return sendError(res, 422, 'VALIDATION', i.message, i.field)
     }
 
+    const host = parsed.data.accountType === 'ORGANIZER'
+    const org = parsed.data.organizer
+    const role: Role = host ? 'ORGANIZER' : 'CUSTOMER'
     const fullName = parsed.data.fullName.trim()
     const email = parsed.data.email.trim().toLowerCase()
     const passwordHash = await bcrypt.hash(parsed.data.password, 10)
@@ -96,10 +103,11 @@ authRouter.post('/auth/register', async (req, res, next) => {
 
     const userId = await withTx(async (conn) => {
       const roleRow = await conn.execute<{ ROLE_ID: number }>(
-        `SELECT role_id FROM roles WHERE role_name = 'CUSTOMER'`,
+        `SELECT role_id FROM roles WHERE role_name = :role`,
+        { role },
       )
       const roleId = roleRow.rows?.[0]?.ROLE_ID
-      if (!roleId) throw new Error('CUSTOMER role missing in ROLES table')
+      if (!roleId) throw new Error(`${role} role missing in ROLES table`)
 
       const ins = await conn.execute<{ id: number[] }>(
         `INSERT INTO users (role_id, full_name, email, password_hash, status, token_version)
@@ -113,16 +121,40 @@ authRouter.post('/auth/register', async (req, res, next) => {
           id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER },
         },
       )
-      return ins.outBinds!.id[0]
+      const id = ins.outBinds!.id[0]
+      // A host's organizer profile goes in with the account, or neither does.
+      if (host && org) {
+        await conn.execute(
+          `INSERT INTO organizers (user_id, org_name, org_type, phone, city, website, bio, owns_venue)
+           VALUES (:id, :orgName, :orgType, :phone, :city, :website, :bio, :owns)`,
+          {
+            id,
+            orgName: org.orgName.trim(),
+            orgType: org.orgType,
+            phone: org.phone.trim(),
+            city: org.city.trim(),
+            website: org.website.trim() || null,
+            bio: org.bio.trim() || null,
+            owns: org.ownsVenue ? 'Y' : 'N',
+          },
+        )
+        await conn.execute(
+          `INSERT INTO audit_log (actor_id, actor_name, action, entity, entity_id, details)
+           VALUES (:id, :fullName, 'ORGANIZER_REGISTERED', 'USER', TO_CHAR(:id), :orgName)`,
+          { id, fullName, orgName: org.orgName.trim() },
+        )
+      }
+      return id
     })
 
     const user = {
       id: userId,
       fullName,
       email,
-      role: 'CUSTOMER' as const,
+      role,
       status: 'ACTIVE' as const,
       tokenVersion: 0,
+      orgName: host ? (org?.orgName.trim() ?? null) : null,
     }
     const token = signToken(user)
     return res.status(201).json({ user: publicUser(user), token })

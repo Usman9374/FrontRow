@@ -53,6 +53,19 @@ Quick ones, password `111111` (mock API, and the real backend after `npm run db:
 
 The mock API also has `hira@`, `ali@`, `mahnoor@`, `zain@` and `sara@gmail.com` (customers, `111111`).
 
+More organizers, one of each kind (password `111111`, mock and real backend):
+
+| Email | Host | Type |
+|---|---|---|
+| `venue@gmail.com` | Liberty Arena Group | Venue owner (runs Expo Arena) |
+| `sports@gmail.com` | Two Rivers Sports League | Sports league |
+| `theatre@gmail.com` | Curtain Call Theatre Co. | Theatre company (one cancelled, refunded show) |
+| `campus@gmail.com` | Campus Collective | University society |
+| `comedy@gmail.com` | Laugh Lane Comedy | Artist |
+| `tech@gmail.com` | DevSummit PK | Company |
+
+Anyone can also sign up as a host: `/register` → **Host events** asks for the organization, its type, phone and city, then opens a short onboarding checklist.
+
 The original accounts still use the password `frontrow123`. The login page has one-click chips for both sets.
 
 | Role | Email | Lands on |
@@ -83,5 +96,7 @@ Phase 3 (3D view and discovery) is done: a three.js venue built from the same la
 Phase 4 (booking and tickets) is done: "Continue to checkout" holds the seats for 10 minutes (`POST /holds`); `/checkout/:holdId` has the Select → Hold → Pay → Ready step bar, a countdown ring corrected for clock drift that turns amber under a minute and sends you back to the map on expiry, attendee details, promo codes and a simulated payment (approve, decline, or a lost response). One `client_request_id` per checkout is kept in sessionStorage and reused on every retry, so a retry after a timeout shows "already booked, here's your ticket". Success prints the ticket out of a slot with confetti. The wallet (`/me/tickets`) has perforated QR tickets with pointer tilt, VIP foil and add-to-calendar; `/me/bookings` shows history with cancel. Reviews (the MongoDB feature) are on the event page, and `/dev/retry-lab` (admin) runs T09–T11 and the 10-way race.
 
 Phase 5 (organizer, staff and admin) is done: the studio dashboard with count-up stats and charts, the four window-function reports with their SQL, the event create/edit form (poster upload, venue template with a live preview, tier prices, draft → submit for approval), attendee lists with CSV export, the gate scanner (camera with BarcodeDetector or jsQR, manual codes, a full-screen ACCEPTED / DUPLICATE / REJECTED sweep), and admin users, approvals and the audit log.
+
+Organizer side: host sign-up with an organizer profile and payout account (last 4 digits only); a 7-step event wizard (basics and lineup, schedule with multi-day passes and early-bird pricing, venue picker or build-your-own venue with facilities, ticket tiers with caps, perks and guest-list-only tiers, refund policy and fee mode, FAQs and venue rules, photos, review); a hub per event (`/studio/events/:id`) with sales by tier, bookings with full or partial refunds, resend and manual check-in, pause/resume sales, duplicate, cancel-and-refund-everyone, promo codes, guest-list tickets, blocked seats, announcements to ticket holders and the payout; `/studio/payouts`, `/studio/venues`, `/studio/profile`; and a public `/organizers/:id` page. Customers see refunds, the refund policy and organizer messages on `/me/bookings`.
 
 Phase 6 (polish and backend handoff) is done: a bug sweep across every screen (hold expiry, login redirects, sign-out, camera release, stale edit form, multi-tab demos, error states with retry everywhere, mobile layout and the sticky selection bar), the seat-flies-into-the-cart moment, a dev proxy and a stub API for running without the mocks, the final [backend guide](docs/ORACLE_HANDOFF.md) and the [test evidence](docs/TEST_EVIDENCE.md) list.

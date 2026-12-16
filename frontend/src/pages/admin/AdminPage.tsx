@@ -13,7 +13,15 @@ import {
   useReviewEvent,
 } from '@/api/admin'
 import { useVenueLayout } from '@/api/studio'
-import type { AdminUser, AuditRow, Role, StudioEvent } from '@/api/schemas'
+import {
+  AGE_LABEL,
+  EVENT_TYPE_LABEL,
+  REFUND_LABEL,
+  type AdminUser,
+  type AuditRow,
+  type Role,
+  type StudioEvent,
+} from '@/api/schemas'
 import { Badge, Skeleton } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { buttonClass } from '@/components/buttonStyles'
@@ -214,7 +222,10 @@ function Users() {
           <p className="truncate font-medium">
             {u.fullName} {u.id === me.id && <span className="text-xs text-ink-dim">(you)</span>}
           </p>
-          <p className="truncate text-xs text-ink-dim">{u.email}</p>
+          <p className="truncate text-xs text-ink-dim">
+            {u.email}
+            {u.orgName && <span className="text-ink"> · {u.orgName}</span>}
+          </p>
         </div>
       ),
     },
@@ -402,6 +413,25 @@ function ApprovalCard({ event: e }: { event: StudioEvent }) {
         <h3 className="text-xl font-semibold">{e.title}</h3>
         <p className="text-sm text-ink-dim">{e.subtitle}</p>
         <p className="line-clamp-3 text-sm">{e.description}</p>
+        {e.details && (
+          <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+            {[
+              EVENT_TYPE_LABEL[e.details.eventType],
+              AGE_LABEL[e.details.ageLimit],
+              REFUND_LABEL[e.details.refundPolicy],
+              e.details.lineup.length ? `${e.details.lineup.length} in lineup` : null,
+              e.details.sessions.length ? `${e.details.sessions.length} days` : null,
+              e.details.faqs.length ? `${e.details.faqs.length} FAQs` : null,
+              e.tiers.some((t) => t.cap) ? 'capped tiers' : null,
+            ]
+              .filter(Boolean)
+              .map((x) => (
+                <span key={x} className="rounded-full bg-surface-2 px-2 py-0.5 text-ink-dim">
+                  {x}
+                </span>
+              ))}
+          </div>
+        )}
         <dl className="grid grid-cols-2 gap-x-4 gap-y-1 pt-2 text-sm sm:grid-cols-3">
           <div>
             <dt className="text-xs text-ink-dim">When</dt>

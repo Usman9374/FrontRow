@@ -1,5 +1,6 @@
 // Admin: platform stats, users and roles, the event approval queue and the audit log.
 
+import { brandOf } from '../organizers'
 import { http, HttpResponse } from 'msw'
 import { AdminUserPatch, RejectBody } from '@/api/schemas'
 import { checkInsFor, dailySeries, eventBookings } from '../analytics'
@@ -21,6 +22,7 @@ function adminUser(u: DbUser) {
     fullName: u.fullName,
     email: u.email,
     role: u.role,
+    orgName: u.role === 'ORGANIZER' ? brandOf(u.id) : null,
     status: u.status,
     bookings: ledger.bookings.filter((b) => b.userId === u.id).length,
     events: db.events.filter((e) => e.organizerId === u.id).length,

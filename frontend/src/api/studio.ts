@@ -1,8 +1,25 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSession } from '@/features/auth/session'
 import { apiFetch } from './client'
+import { z } from 'zod'
 import { qs } from './qs'
 import {
+  Announcement,
+  AnnouncementList,
+  EventOverview,
+  ManagedBooking,
+  OrganizerProfile,
+  OrganizerPublic,
+  PayoutList,
+  StudioPromo,
+  type AnnouncementBody,
+  type BlockBody,
+  type CancelEventBody,
+  type CompBody,
+  type OrganizerProfileBody,
+  type PromoBody,
+  type RefundBody,
+  type VenueInfo,
   AttendeeList,
   Report,
   StudioEvent,
@@ -138,3 +155,110 @@ export function useSubmitEvent() {
 }
 
 export { useInvalidateEvents }
+
+// ── Organizer profile and the per-event hub ──────────────────────────────────────────
+
+const Ok = z.object({ ok: z.boolean() }).passthrough()
+
+export const organizerApi = {
+  profile: (signal?: AbortSignal) => apiFetch('/studio/profile', OrganizerProfile, { signal }),
+  saveProfile: (body: OrganizerProfileBody) =>
+    apiFetch('/studio/profile', OrganizerProfile, { method: 'PUT', body }),
+  publicPage: (id: number, signal?: AbortSignal) =>
+    apiFetch(`/organizers/${id}`, OrganizerPublic, { signal }),
+  saveVenue: (id: number, body: { name: string; city: string; info: VenueInfo }) =>
+    apiFetch(`/studio/venues/${id}`, Ok, { method: 'PUT', body }),
+  overview: (id: number, signal?: AbortSignal) =>
+    apiFetch(`/studio/events/${id}/overview`, EventOverview, { signal }),
+  booking: (id: number, signal?: AbortSignal) =>
+    apiFetch(`/studio/bookings/${id}`, ManagedBooking, { signal }),
+  refund: (id: number, body: RefundBody) =>
+    apiFetch(`/studio/bookings/${id}/refund`, ManagedBooking, { method: 'POST', body }),
+  resend: (id: number) => apiFetch(`/studio/bookings/${id}/resend`, Ok, { method: 'POST' }),
+  checkIn: (id: number) =>
+    apiFetch(`/studio/bookings/${id}/check-in`, ManagedBooking, { method: 'POST' }),
+  pause: (id: number, paused: boolean) =>
+    apiFetch(`/studio/events/${id}/pause`, StudioEvent, { method: 'POST', body: { paused } }),
+  cancel: (id: number, body: CancelEventBody) =>
+    apiFetch(`/studio/events/${id}/cancel`, StudioEvent, { method: 'POST', body }),
+  duplicate: (id: number) =>
+    apiFetch(`/studio/events/${id}/duplicate`, StudioEvent, { method: 'POST' }),
+  createPromo: (id: number, body: PromoBody) =>
+    apiFetch(`/studio/events/${id}/promos`, StudioPromo, { method: 'POST', body }),
+  setPromo: (promoId: number, active: boolean) =>
+    apiFetch(`/studio/promos/${promoId}`, StudioPromo, { method: 'PATCH', body: { active } }),
+  comp: (id: number, body: CompBody) =>
+    apiFetch(`/studio/events/${id}/comps`, ManagedBooking, { method: 'POST', body }),
+  block: (id: number, body: BlockBody) =>
+    apiFetch(`/studio/events/${id}/blocks`, Ok, { method: 'POST', body }),
+  unblock: (blockId: number) => apiFetch(`/studio/blocks/${blockId}`, Ok, { method: 'DELETE' }),
+  announce: (id: number, body: AnnouncementBody) =>
+    apiFetch(`/studio/events/${id}/announcements`, Announcement, { method: 'POST', body }),
+  payouts: (signal?: AbortSignal) => apiFetch('/studio/payouts', PayoutList, { signal }),
+  inbox: (signal?: AbortSignal) => apiFetch('/me/inbox', AnnouncementList, { signal }),
+}
+
+export const useOrganizerProfile = (enabled = true) => {
+  const uid = useUid()
+  return useQuery({
+    queryKey: ['studio', uid, 'profile'],
+    queryFn: ({ signal }) => organizerApi.profile(signal),
+    enabled,
+  })
+}
+
+export const useOrganizerPage = (id: number) =>
+  useQuery({
+    queryKey: ['organizer', id],
+    queryFn: ({ signal }) => organizerApi.publicPage(id, signal),
+  })
+
+export const useEventOverview = (id: number) => {
+  const uid = useUid()
+  return useQuery({
+    queryKey: ['studio', uid, 'overview', id],
+    queryFn: ({ signal }) => organizerApi.overview(id, signal),
+  })
+}
+
+export const useManagedBooking = (id: number | null) => {
+  const uid = useUid()
+  return useQuery({
+    queryKey: ['studio', uid, 'booking', id],
+    queryFn: ({ signal }) => organizerApi.booking(id!, signal),
+    enabled: id !== null,
+  })
+}
+
+export const usePayouts = () => {
+  const uid = useUid()
+  return useQuery({
+    queryKey: ['studio', uid, 'payouts'],
+    queryFn: ({ signal }) => organizerApi.payouts(signal),
+  })
+}
+
+export const useInbox = () => {
+  const uid = useUid()
+  return useQuery({
+    queryKey: ['me', uid, 'inbox'],
+    queryFn: ({ signal }) => organizerApi.inbox(signal),
+  })
+}
+
+/** Any organizer action: refresh studio data, public pages, bookings and seat maps. */
+export function useOrganizerAction<A, R>(fn: (a: A) => Promise<R>) {
+  const invalidate = useInvalidateEvents()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      invalidate()
+      void qc.invalidateQueries({ queryKey: ['me'] })
+      void qc.invalidateQueries({ queryKey: ['bookings'] })
+      void qc.invalidateQueries({ queryKey: ['tickets'] })
+      void qc.invalidateQueries({ queryKey: ['organizer'] })
+      void qc.invalidateQueries({ queryKey: ['seat-status'] })
+    },
+  })
+}

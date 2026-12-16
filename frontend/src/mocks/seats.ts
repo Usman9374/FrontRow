@@ -105,6 +105,10 @@ function init(eventId: number): EventSeatState | null {
     st.held.add(id)
     st.reserved.add(id)
   }
+  for (const id of claims.blocked) {
+    st.status.set(id, 'blocked')
+    st.held.delete(id)
+  }
   for (const [zoneId, qty] of claims.standing) {
     const z = layout.zones.find((x) => x.id === zoneId)
     if (z)

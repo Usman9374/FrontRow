@@ -1,6 +1,8 @@
 import { http, HttpResponse } from 'msw'
 import { LoginBody, RegisterBody } from '@/api/schemas'
-import { db, newToken, persist, publicUser } from '../db'
+import { db, newToken, persist } from '../db'
+import { saveOrganizer, userView as publicUser } from '../organizers'
+import { audit, saveLedger } from '../ledger'
 import { apiError, latency, userFromRequest } from '../http'
 
 /** Typing this as the password simulates a 500, so the "server error → toast" path is demoable. */
@@ -47,9 +49,10 @@ export const authHandlers = [
     const body = RegisterBody.safeParse(await request.json().catch(() => null))
     if (!body.success) {
       const issue = body.error.issues[0]
-      return apiError(422, 'VALIDATION', issue.message, String(issue.path[0] ?? ''))
+      return apiError(422, 'VALIDATION', issue.message, issue.path.join('.'))
     }
-    const { fullName, email, password } = body.data
+    const { fullName, email, password, accountType, organizer } = body.data
+    const host = accountType === 'ORGANIZER'
     if (db.users.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
       return apiError(409, 'EMAIL_TAKEN', 'An account with this email already exists.', 'email')
     }
@@ -58,10 +61,36 @@ export const authHandlers = [
       fullName,
       email,
       password,
-      role: 'CUSTOMER' as const,
+      role: host ? ('ORGANIZER' as const) : ('CUSTOMER' as const),
       status: 'ACTIVE' as const,
     }
     db.users.push(user)
+    // Real backend: INSERT INTO users and organizers in one transaction.
+    if (host && organizer) {
+      saveOrganizer({
+        userId: user.id,
+        orgName: organizer.orgName.trim(),
+        orgType: organizer.orgType as 'PROMOTER',
+        phone: organizer.phone.trim(),
+        city: organizer.city.trim(),
+        website: organizer.website.trim(),
+        bio: organizer.bio.trim(),
+        ownsVenue: organizer.ownsVenue,
+        logoUrl: null,
+        payout: null,
+        createdAt: Date.now(),
+      })
+      audit({
+        actorId: user.id,
+        actorName: fullName,
+        action: 'ORGANIZER_REGISTERED',
+        entity: 'USER',
+        entityId: String(user.id),
+        clientRequestId: null,
+        details: organizer.orgName,
+      })
+      saveLedger()
+    }
     const token = newToken()
     db.sessions.set(token, user.id)
     persist()

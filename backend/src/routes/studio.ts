@@ -4,7 +4,8 @@ import { query, queryOne, withTx } from '../db/oracle.js'
 import { EventFormBody, type TierKey } from '../schemas/index.js'
 import { requireAuth } from '../utils/auth.js'
 import { addKarachiDays, karachiDayBounds, karachiDayKey, requireIsoUtc } from '../utils/dates.js'
-import { firstZodIssue, sendError } from '../utils/errors.js'
+import { AppError, firstZodIssue, sendError } from '../utils/errors.js'
+import { saveEventDetails } from '../utils/eventDetails.js'
 import { getVenueLayout } from '../utils/layoutCache.js'
 import { loadStudioEvents, type EventListingRow } from '../utils/serializers.js'
 import { persistVenueLayout, populateEventSeats } from '../utils/venueDb.js'
@@ -387,9 +388,25 @@ studioRouter.get(
   async (_req, res, next) => {
     try {
       const [venues, tiers] = await Promise.all([
-        query<{ VENUE_ID: number; NAME: string; KIND: VenueKind; CITY: string; CAPACITY: number }>(
-          `SELECT v.venue_id, v.name, v.kind, v.city,
-                  NVL((SELECT SUM(z.capacity) FROM zones z WHERE z.venue_id = v.venue_id), 0) AS capacity
+        query<{
+          VENUE_ID: number
+          NAME: string
+          KIND: VenueKind
+          CITY: string
+          CAPACITY: number
+          OWNER_USER_ID: number | null
+          ADDRESS: string | null
+          FACILITIES: string | null
+          GATES: string | null
+          TRANSPORT: string | null
+          GEN_PARAMS: string | null
+          EVENTS: number
+        }>(
+          // Every venue can be booked by any organizer; only its owner edits its details.
+          `SELECT v.venue_id, v.name, v.kind, v.city, v.owner_user_id, v.address, v.facilities,
+                  v.gates, v.transport, v.gen_params,
+                  NVL((SELECT SUM(z.capacity) FROM zones z WHERE z.venue_id = v.venue_id), 0) AS capacity,
+                  (SELECT COUNT(*) FROM events e WHERE e.venue_id = v.venue_id) AS events
              FROM venues v
             ORDER BY v.venue_id ASC`,
         ),
@@ -415,6 +432,15 @@ studioRouter.get(
             city: v.CITY,
             capacity: v.CAPACITY,
             tierKeys: TIER_ORDER.filter((k) => keys.has(k)),
+            ownerId: v.OWNER_USER_ID,
+            events: v.EVENTS,
+            params: v.GEN_PARAMS ? (JSON.parse(v.GEN_PARAMS) as Record<string, unknown>) : null,
+            info: {
+              address: v.ADDRESS ?? '',
+              facilities: v.FACILITIES ? (JSON.parse(v.FACILITIES) as string[]) : [],
+              gates: v.GATES ?? '',
+              transport: v.TRANSPORT ?? '',
+            },
           }
         }),
       })
@@ -635,6 +661,21 @@ async function handleCreateOrUpdateEvent(
           layout: customLayout,
           genParams: customParams,
         })
+        // The builder owns the venue; its details show on every event held there.
+        await conn.execute(
+          `UPDATE venues
+              SET owner_user_id = :owner, address = :address, facilities = :facilities,
+                  gates = :gates, transport = :transport
+            WHERE venue_id = :vid`,
+          {
+            vid: venueId,
+            owner: ownerId,
+            address: body.venue.info.address || null,
+            facilities: JSON.stringify(body.venue.info.facilities),
+            gates: body.venue.info.gates || null,
+            transport: body.venue.info.transport || null,
+          },
+        )
       }
     }
 
@@ -686,7 +727,11 @@ async function handleCreateOrUpdateEvent(
                 sale_end = :saleEnd,
                 max_per_order = :maxPerOrder,
                 poster_hue = :posterHue,
-                poster_url = :posterUrl
+                -- A seed event's stock photo can't be sent back by the form: keep it.
+                poster_url = CASE
+                  WHEN :posterUrl IS NULL AND DBMS_LOB.SUBSTR(poster_url, 8, 1) = '/images/' THEN poster_url
+                  ELSE :posterUrl
+                END
           WHERE event_id = :eventId`,
         {
           eventId,
@@ -711,10 +756,17 @@ async function handleCreateOrUpdateEvent(
       for (const t of body.tiers) {
         await conn.execute(
           `UPDATE ticket_tiers
-              SET price = :price
+              SET price = :price, qty_cap = :cap, perks = :perks, visibility = :vis
             WHERE event_id = :eventId
               AND tier_key = :tierKey`,
-          { price: t.price, eventId, tierKey: t.tierKey },
+          {
+            price: t.price,
+            cap: t.cap,
+            perks: t.perks || null,
+            vis: t.visibility,
+            eventId,
+            tierKey: t.tierKey,
+          },
         )
       }
     } else {
@@ -731,15 +783,49 @@ async function handleCreateOrUpdateEvent(
         await conn.execute(`DELETE FROM event_seats WHERE event_id = :eid`, { eid: eventId })
         await conn.execute(`DELETE FROM ticket_tiers WHERE event_id = :eid`, { eid: eventId })
       }
+      if (finalTiers.length && finalTiers.every((t) => t.visibility === 'HIDDEN'))
+        throw new AppError(422, 'VALIDATION', 'At least one tier must be on public sale.', 'tiers')
       for (const t of finalTiers) {
         await conn.execute(
-          `INSERT INTO ticket_tiers (event_id, tier_key, name, price)
-           VALUES (:eventId, :tierKey, :name, :price)`,
-          { eventId, tierKey: t.tierKey, name: t.name, price: t.price },
+          `INSERT INTO ticket_tiers (event_id, tier_key, name, price, qty_cap, perks, visibility)
+           VALUES (:eventId, :tierKey, :name, :price, :cap, :perks, :vis)`,
+          {
+            eventId,
+            tierKey: t.tierKey,
+            name: t.name,
+            price: t.price,
+            cap: t.cap,
+            perks: t.perks || null,
+            vis: t.visibility,
+          },
         )
       }
       await populateEventSeats(conn, eventId, venueId)
     }
+
+    // A tier can't be capped above the places it has.
+    const caps = await conn.execute<{ TIER_KEY: TierKey; NAME: string; QTY_CAP: number; PLACES: number }>(
+      `SELECT tt.tier_key, tt.name, tt.qty_cap, NVL(SUM(z.capacity), 0) AS places
+         FROM ticket_tiers tt
+         JOIN events e ON e.event_id = tt.event_id
+         LEFT JOIN zones z ON z.venue_id = e.venue_id AND z.tier = tt.tier_key
+        WHERE tt.event_id = :eid AND tt.qty_cap IS NOT NULL
+        GROUP BY tt.tier_key, tt.name, tt.qty_cap`,
+      { eid: eventId },
+    )
+    for (const c of caps.rows ?? []) {
+      if (c.QTY_CAP > c.PLACES) {
+        const i = body.tiers.findIndex((t) => t.tierKey === c.TIER_KEY)
+        throw new AppError(
+          422,
+          'VALIDATION',
+          `${c.NAME} has ${c.PLACES.toLocaleString('en-PK')} places; cap it at that or less.`,
+          `tiers.${Math.max(0, i)}.cap`,
+        )
+      }
+    }
+
+    await saveEventDetails(conn, eventId, body.details)
 
     const statusLabel = existing?.STATUS ?? 'DRAFT'
     await conn.execute(
@@ -921,6 +1007,8 @@ studioRouter.get(
                tt.name AS tier_name,
                SUM(bi.qty) AS qty,
                SUM(ROUND(bi.qty * bi.unit_price * CASE WHEN b.subtotal > 0 THEN b.total / b.subtotal ELSE 1 END)) AS total,
+               SUM(ROUND(bi.qty * bi.unit_price * CASE WHEN b.subtotal > 0 THEN b.refunded_amount / b.subtotal ELSE 0 END)) AS refunded,
+               b.source,
                b.status,
                NVL(SUM((SELECT COUNT(*) FROM tickets t WHERE t.item_id = bi.item_id AND t.status = 'USED')), 0) AS checked_in,
                b.created_at
@@ -929,7 +1017,7 @@ studioRouter.get(
           JOIN ticket_tiers tt ON tt.tier_id = bi.tier_id
          WHERE ${whereSql}
          GROUP BY b.booking_id, b.ref, b.attendee_name, b.attendee_email,
-                  tt.tier_key, tt.name, b.status, b.created_at
+                  tt.tier_key, tt.name, b.status, b.source, b.created_at
       `
 
       const [summaryRow, rows] = await Promise.all([
@@ -943,12 +1031,15 @@ studioRouter.get(
           `SELECT COUNT(*) AS total_rows,
                   COUNT(DISTINCT CASE WHEN status = 'CONFIRMED' THEN ref END) AS bookings,
                   NVL(SUM(CASE WHEN status = 'CONFIRMED' THEN qty ELSE 0 END), 0) AS tickets,
-                  NVL(SUM(CASE WHEN status = 'CONFIRMED' THEN total ELSE 0 END), 0) AS revenue,
+                  NVL(SUM(CASE WHEN status = 'CONFIRMED' THEN total - refunded ELSE 0 END), 0) AS revenue,
                   NVL(SUM(CASE WHEN status = 'CONFIRMED' THEN checked_in ELSE 0 END), 0) AS checked_in
              FROM (${baseQuery})`,
           binds,
         ),
         query<{
+          BOOKING_ID: number
+          REFUNDED: number
+          SOURCE: 'ONLINE' | 'COMP'
           REF: string
           NAME: string
           EMAIL: string
@@ -956,7 +1047,7 @@ studioRouter.get(
           TIER_NAME: string
           QTY: number
           TOTAL: number
-          STATUS: 'CONFIRMED' | 'CANCELLED'
+          STATUS: 'CONFIRMED' | 'CANCELLED' | 'REFUNDED'
           CHECKED_IN: number
           CREATED_AT: Date
         }>(
@@ -969,6 +1060,9 @@ studioRouter.get(
 
       return res.status(200).json({
         items: rows.map((r) => ({
+          id: r.BOOKING_ID,
+          refundedAmount: r.REFUNDED,
+          source: r.SOURCE,
           ref: r.REF,
           name: r.NAME,
           email: r.EMAIL,

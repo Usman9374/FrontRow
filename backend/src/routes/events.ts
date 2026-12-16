@@ -4,7 +4,7 @@ import type { SeatStatus } from '../venue/types.js'
 import { karachiDayBounds } from '../utils/dates.js'
 import { sendError } from '../utils/errors.js'
 import { getVenueLayout } from '../utils/layoutCache.js'
-import { loadTiersByEventIds, serializeEvent, type EventListingRow } from '../utils/serializers.js'
+import { loadEventExtras, loadTiersByEventIds, serializeEvent, type EventListingRow } from '../utils/serializers.js'
 
 export const eventsRouter = Router()
 
@@ -117,14 +117,26 @@ eventsRouter.get('/events/:id', async (req, res, next) => {
       `SELECT *
          FROM v_event_listing
         WHERE event_id = :id
-          AND status IN ('PUBLISHED', 'COMPLETED')`,
+          AND status IN ('PUBLISHED', 'COMPLETED', 'CANCELLED')`,
       { id },
     )
     if (!row) {
       return sendError(res, 404, 'NOT_FOUND', 'That event does not exist.')
     }
-    const tiersMap = await loadTiersByEventIds([row.EVENT_ID])
-    return res.status(200).json(serializeEvent(row, tiersMap.get(row.EVENT_ID) ?? []))
+    const [tiersMap, extras, org] = await Promise.all([
+      loadTiersByEventIds([row.EVENT_ID]),
+      loadEventExtras([row.EVENT_ID]),
+      queryOne<{ ORG_NAME: string }>(
+        `SELECT NVL(o.org_name, u.full_name) AS org_name
+           FROM users u LEFT JOIN organizers o ON o.user_id = u.user_id
+          WHERE u.user_id = :id`,
+        { id: row.ORGANIZER_USER_ID },
+      ),
+    ])
+    return res.status(200).json({
+      ...serializeEvent(row, tiersMap.get(row.EVENT_ID) ?? [], extras.get(row.EVENT_ID)),
+      organizerName: org?.ORG_NAME,
+    })
   } catch (err) {
     next(err)
   }

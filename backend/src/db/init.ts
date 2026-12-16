@@ -82,6 +82,13 @@ async function dropExistingObjects() {
       ['PROCEDURE', 'sp_release_expired_holds'],
       ['FUNCTION', 'fn_apply_promo'],
       ['FUNCTION', 'fn_occupancy_pct'],
+      ['PROCEDURE', 'sp_refund_booking'],
+      ['PROCEDURE', 'sp_cancel_event'],
+      ['PROCEDURE', 'sp_issue_comp'],
+      ['FUNCTION', 'fn_refundable_amount'],
+      ['FUNCTION', 'fn_event_payout'],
+      ['VIEW', 'v_event_payouts'],
+      ['VIEW', 'v_organizer_summary'],
       ['SEQUENCE', 'seq_hold_id'],
       ['SEQUENCE', 'seq_ticket_salt'],
     ]
@@ -94,6 +101,11 @@ async function dropExistingObjects() {
     }
 
     const tables = [
+      'announcements',
+      'refunds',
+      'event_faqs',
+      'event_sessions',
+      'event_performers',
       'seat_changes',
       'favourites',
       'audit_log',
@@ -104,6 +116,7 @@ async function dropExistingObjects() {
       'promo_codes',
       'hold_items',
       'event_seats',
+      'seat_blocks',
       'holds',
       'ticket_tiers',
       'events',

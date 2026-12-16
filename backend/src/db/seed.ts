@@ -1,5 +1,7 @@
 import bcrypt from 'bcryptjs'
 import crypto from 'node:crypto'
+import { CANCELLED_EVENT, EVENT_OWNER, HOSTS, PAUSED_EVENT, seedDetails, VENUE_INFO } from './seedOrganizers.js'
+import { saveEventDetails } from '../utils/eventDetails.js'
 import oracledb from 'oracledb'
 import { DEFAULT_PARAMS, generateLayout, layoutStats } from '../venue/generators/index.js'
 import type { TierKey, VenueKind, VenueLayout } from '../venue/types.js'
@@ -282,10 +284,35 @@ async function main() {
       )
     }
 
-    await conn.execute(
-      `INSERT INTO organizers (organizer_id, user_id, org_name, approved)
-       VALUES (1, 2, 'Bilal Live Events', 'Y')`,
-    )
+    // More hosts (password 111111), then one ORGANIZERS profile per host.
+    for (const [id, fullName, email] of HOSTS.filter(([id]) => id >= 15)) {
+      await conn.execute(
+        `INSERT INTO users (user_id, role_id, full_name, email, password_hash, phone, status)
+         VALUES (:id, :roleId, :fullName, :email, :hash, '03001234567', 'ACTIVE')`,
+        { id, roleId: roleIds['ORGANIZER'], fullName, email, hash: easyHash },
+      )
+    }
+    for (const [i, [userId, , , orgName, orgType, city, bio, last4]] of HOSTS.entries()) {
+      await conn.execute(
+        `INSERT INTO organizers (organizer_id, user_id, org_name, org_type, phone, city, bio, owns_venue,
+                                 payout_bank, payout_title, payout_last4, approved, created_at)
+         VALUES (:oid, :userId, :orgName, :orgType, '03001234567', :city, :bio, :owns,
+                 :bank, :title, :last4, 'Y', SYSTIMESTAMP - NUMTODSINTERVAL(:age, 'DAY'))`,
+        {
+          oid: i + 1,
+          userId,
+          orgName,
+          orgType,
+          city,
+          bio,
+          owns: orgType === 'VENUE_OWNER' ? 'Y' : 'N',
+          bank: last4 ? 'Meezan Bank' : null,
+          title: last4 ? orgName : null,
+          last4,
+          age: 400 - i * 35,
+        },
+      )
+    }
 
     console.log('Seeding 5 venues (including ~26k-seat stadium)...')
     const venueZoneMap = new Map<number, Map<string, { zoneId: number; tier: TierKey; standing: boolean; capacity: number }>>()
@@ -305,6 +332,12 @@ async function main() {
         city: v.city,
         layout,
       })
+      const [address, facilities, gates, transport, owner] = VENUE_INFO[v.id]
+      await conn.execute(
+        `UPDATE venues SET address = :address, facilities = :fac, gates = :gates,
+                transport = :transport, owner_user_id = :owner WHERE venue_id = :id`,
+        { id: v.id, address, fac: JSON.stringify(facilities), gates, transport, owner },
+      )
 
       const zRes = await conn.execute<{ ZONE_ID: number; EXT_ID: string; TIER: TierKey; IS_STANDING: 'Y' | 'N'; CAPACITY: number }>(
         `SELECT zone_id, ext_id, tier, is_standing, capacity FROM zones WHERE venue_id = :vid`,
@@ -358,11 +391,12 @@ async function main() {
            event_id, organizer_user_id, venue_id, title, subtitle, category, description,
            starts_at, ends_at, sale_start, sale_end, max_per_order, status, poster_hue, poster_url, created_at
          ) VALUES (
-           :id, 2, :venueId, :title, :subtitle, :category, :descr,
+           :id, :ownerId, :venueId, :title, :subtitle, :category, :descr,
            :startsAt, :endsAt, :saleStart, :saleEnd, 6, :status, :hue, :posterUrl, :createdAt
          )`,
         {
           id,
+          ownerId: EVENT_OWNER[id] ?? 2,
           venueId,
           title,
           subtitle,
@@ -379,18 +413,21 @@ async function main() {
         },
       )
 
+      await saveEventDetails(conn, id, seedDetails(id, title, category, start, saleStart, saleEnd))
+
       const tiers = tierSets[vDef.kind]
       const tierIdByKey = new Map<TierKey, { tierId: number; name: string; price: number }>()
       for (const t of tiers) {
         const tRes = await conn.execute<{ id: number[] }>(
-          `INSERT INTO ticket_tiers (event_id, tier_key, name, price)
-           VALUES (:eid, :tk, :name, :price)
+          `INSERT INTO ticket_tiers (event_id, tier_key, name, price, perks)
+           VALUES (:eid, :tk, :name, :price, :perks)
            RETURNING tier_id INTO :id`,
           {
             eid: id,
             tk: t.tierKey,
             name: t.name,
             price: t.price,
+            perks: t.tierKey === 'vip' ? 'Lounge access, free parking, welcome drink' : null,
             id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER },
           },
         )
@@ -698,7 +735,7 @@ async function main() {
       // and only keep events 91 & 92 Ayesha's 2 bookings on user_id = 1!
       for (const br of bookingRows) {
         if (br.hash === 'seed' && br.email !== 'customer@frontrow.test') {
-          br.userId = 6
+          br.userId = 99
         }
       }
 
@@ -706,7 +743,7 @@ async function main() {
       if (idx === 0) {
         await conn.execute(
           `INSERT INTO users (user_id, role_id, full_name, email, password_hash, phone, status)
-           VALUES (6, :roleId, 'Guest Ticketholders', 'history@frontrow.test', :hash, '03000000000', 'DISABLED')`,
+           VALUES (99, :roleId, 'Guest Ticketholders', 'history@frontrow.test', :hash, '03000000000', 'DISABLED')`,
           { roleId: roleIds['CUSTOMER'], hash: passwordHash },
         )
       }
@@ -757,7 +794,7 @@ async function main() {
     // Even cleaner: give user 6 status = 'ACTIVE' or omit from disabled? Actually in /admin/users, only real demo users should be visible,
     // OR let's check: does /admin/users show user 6? Having 1 extra customer 'Guest Ticketholders' (ACTIVE) or keeping user 6 as ACTIVE
     // means disabledUsers = 1 (just disabled@frontrow.test)! Let's set user 6 status = 'ACTIVE' with a random unguessable password hash.
-    await conn.execute(`UPDATE users SET status = 'ACTIVE' WHERE user_id = 6`)
+    await conn.execute(`UPDATE users SET status = 'ACTIVE' WHERE user_id = 99`)
 
     console.log('Seeding promo codes...')
     const promos = [
@@ -782,6 +819,103 @@ async function main() {
           vfrom: new Date(nowMs + p.fromDays * DAY_MS),
           vto: new Date(nowMs + p.toDays * DAY_MS),
         },
+      )
+    }
+
+    console.log('Seeding organizer history: codes, refunds, a paused and a cancelled event...')
+    const orgPromos: [number, number, string, string, number, number, number, string][] = [
+      [6, 106, 'ATIF500', 'FIXED', 50000, 300, 64, 'Y'],
+      [7, 105, 'DERBY10', 'PERCENT', 10, 500, 133, 'Y'],
+      [8, 110, 'THEATRE15', 'PERCENT', 15, 150, 38, 'Y'],
+      [9, 116, 'LAUGH25', 'PERCENT', 25, 80, 80, 'N'],
+      [10, 118, 'DEVTALK20', 'PERCENT', 20, 400, 52, 'Y'],
+    ]
+    for (const [pid, eventId, code, kind, amount, limit, used, active] of orgPromos) {
+      await conn.execute(
+        `INSERT INTO promo_codes (promo_id, event_id, code, kind, amount, usage_limit, used_count,
+                                  valid_from, valid_to, active, created_by)
+         VALUES (:pid, :eventId, :code, :kind, :amount, :lim, :used,
+                 SYSTIMESTAMP - INTERVAL '40' DAY, SYSTIMESTAMP + INTERVAL '60' DAY, :active,
+                 (SELECT organizer_user_id FROM events WHERE event_id = :eventId))`,
+        { pid, eventId, code, kind, amount, lim: limit, used, active },
+      )
+    }
+    await conn.execute(`UPDATE events SET sales_paused = 'Y' WHERE event_id = :id`, { id: PAUSED_EVENT })
+
+    // A few organizer refunds: the first booking of three events, one partial, two full.
+    const refundOne = async (eventId: number, part: number | null, reason: string) => {
+      const r = await conn.execute<{ BOOKING_ID: number; TOTAL: number; ACTOR: number }>(
+        `SELECT b.booking_id, b.total, e.organizer_user_id AS actor
+           FROM bookings b JOIN events e ON e.event_id = b.event_id
+          WHERE b.event_id = :eventId AND b.status = 'CONFIRMED' AND b.total > 0
+          ORDER BY b.booking_id FETCH FIRST 1 ROW ONLY`,
+        { eventId },
+      )
+      const row = r.rows?.[0]
+      if (!row) return
+      const amount = part ?? row.TOTAL
+      await conn.execute(
+        `INSERT INTO refunds (booking_id, event_id, amount, reason, actor_id) VALUES (:b, :e, :a, :r, :actor)`,
+        { b: row.BOOKING_ID, e: eventId, a: amount, r: reason, actor: row.ACTOR },
+      )
+      await conn.execute(
+        `UPDATE bookings SET refunded_amount = refunded_amount + :a,
+                status = CASE WHEN :full = 1 THEN 'REFUNDED' ELSE status END,
+                cancelled_at = CASE WHEN :full = 1 THEN SYSTIMESTAMP ELSE cancelled_at END
+          WHERE booking_id = :b`,
+        { a: amount, full: part === null ? 1 : 0, b: row.BOOKING_ID },
+      )
+      if (part === null) {
+        await conn.execute(
+          `UPDATE tickets SET status = 'CANCELLED'
+            WHERE item_id IN (SELECT item_id FROM booking_items WHERE booking_id = :b)`,
+          { b: row.BOOKING_ID },
+        )
+        await conn.execute(
+          `UPDATE event_seats SET status = 'available'
+            WHERE event_id = :e AND seat_id IN (SELECT seat_id FROM booking_items WHERE booking_id = :b AND seat_id IS NOT NULL)`,
+          { e: eventId, b: row.BOOKING_ID },
+        )
+      }
+    }
+    await refundOne(106, 200000, 'Stage view partly blocked')
+    await refundOne(118, null, 'Bought twice by mistake')
+    await refundOne(101, null, 'Seat moved for a camera position')
+
+    // The cancelled play: every booking refunded in full, tickets voided, seats freed.
+    await conn.execute(
+      `INSERT INTO refunds (booking_id, event_id, amount, reason, actor_id)
+       SELECT booking_id, event_id, total, 'Event cancelled by the organizer', 17
+         FROM bookings WHERE event_id = :id AND status = 'CONFIRMED' AND total > 0`,
+      { id: CANCELLED_EVENT },
+    )
+    await conn.execute(
+      `UPDATE bookings SET status = 'REFUNDED', refunded_amount = total, cancelled_at = SYSTIMESTAMP
+        WHERE event_id = :id AND status = 'CONFIRMED'`,
+      { id: CANCELLED_EVENT },
+    )
+    await conn.execute(`UPDATE tickets SET status = 'CANCELLED' WHERE event_id = :id`, { id: CANCELLED_EVENT })
+    await conn.execute(`UPDATE event_seats SET status = 'available' WHERE event_id = :id AND status <> 'blocked'`, {
+      id: CANCELLED_EVENT,
+    })
+    await conn.execute(
+      `UPDATE events SET status = 'CANCELLED',
+              cancel_reason = 'The lead actor fell ill and the run is postponed. Every ticket has been refunded in full.'
+        WHERE event_id = :id`,
+      { id: CANCELLED_EVENT },
+    )
+
+    const anns: [number, number, string, string][] = [
+      [101, 2, 'Gates open at 5 pm', 'Gates 1–8 open at 5 pm sharp. Bag checks take time, so please come early.'],
+      [106, 15, 'Set times are out', 'Support act at 8:45, headline set at 9:45. Parking fills by 8.'],
+      [CANCELLED_EVENT, 17, 'Tamasha is cancelled', 'Our lead actor fell ill. Every ticket has been refunded in full. New dates soon.'],
+    ]
+    for (const [eventId, from, title, body] of anns) {
+      await conn.execute(
+        `INSERT INTO announcements (event_id, from_user_id, title, body, sent_to)
+         VALUES (:eventId, :from, :title, :body,
+                 (SELECT COUNT(DISTINCT user_id) FROM bookings WHERE event_id = :eventId))`,
+        { eventId, from, title, body },
       )
     }
 

@@ -1,5 +1,5 @@
 /**
- * End-to-end API & Contract Verification Script (T01 - T13)
+ * End-to-end API & Contract Verification Script (T01 - T19)
  * Run while `backend` server is running on http://localhost:4000:
  *   npm run verify
  */
@@ -277,6 +277,109 @@ async function main() {
   })
   assert(auditRes.status === 200 && auditRes.data.items.length >= 2, 'GET /admin/audit prefix filter')
   console.log('[PASS] Admin stats & audit log')
+
+  // T14–T19: the organizer side
+  const hostEmail = `host.${crypto.randomUUID().slice(0, 8)}@frontrow.test`
+  const host = await req<{ user: { role: string; orgName: string }; token: string }>('/auth/register', {
+    method: 'POST',
+    body: {
+      fullName: 'Verify Host',
+      email: hostEmail,
+      password: 'verify12345',
+      accountType: 'ORGANIZER',
+      organizer: {
+        orgName: 'Verify Events',
+        orgType: 'PROMOTER',
+        phone: '03001234567',
+        city: 'Lahore',
+        website: '',
+        bio: 'Made by the verify script.',
+        ownsVenue: false,
+      },
+    },
+  })
+  assert(host.status === 201 && host.data.user.role === 'ORGANIZER' && host.data.user.orgName === 'Verify Events', 'T14 host sign-up makes an organizer')
+  const prof = await req<{ orgName: string; steps: { profile: boolean } }>('/studio/profile', { token: host.data.token })
+  assert(prof.status === 200 && prof.data.orgName === 'Verify Events', 'T14 organizer profile row')
+  console.log('[PASS] T14 Host sign-up (USERS + ORGANIZERS in one transaction)')
+
+  // Paused sales block new holds.
+  const ev = 106
+  const lay = await req<{ zones: { standing: boolean; rows: { seats: { id: string }[] }[] }[] }>(`/events/${ev}/layout`)
+  const seatStat = await req<{ seats: Record<string, string> }>(`/events/${ev}/seat-status`)
+  const freeSeat = lay.data.zones
+    .filter((z) => !z.standing)
+    .flatMap((z) => z.rows.flatMap((r) => r.seats))
+    .find((x) => !seatStat.data.seats[x.id])!.id
+  const pause = await req(`/studio/events/${ev}/pause`, { method: 'POST', token: admin.token, body: { paused: true } })
+  assert(pause.status === 200, 'T15 pause sales')
+  const pausedHold = await req<{ error: { code: string } }>('/holds', {
+    method: 'POST',
+    token: customer.token,
+    body: { eventId: ev, seatIds: [freeSeat], standing: [], requestId: crypto.randomUUID() },
+  })
+  assert(pausedHold.status === 422 && pausedHold.data.error.code === 'SALES_PAUSED', 'T15 paused event refuses holds')
+  await req(`/studio/events/${ev}/pause`, { method: 'POST', token: admin.token, body: { paused: false } })
+  console.log('[PASS] T15 Pause / resume sales')
+
+  // Partial refund then a full refund on one booking.
+  const att = await req<{ items: { id: number; status: string; total: number }[] }>(
+    `/studio/events/${ev}/bookings?status=CONFIRMED&pageSize=5`,
+    { token: admin.token },
+  )
+  const target = att.data.items.find((r) => r.total > 1000)!
+  const part = await req<{ refundedAmount: number; status: string }>(`/studio/bookings/${target.id}/refund`, {
+    method: 'POST',
+    token: admin.token,
+    body: { amount: 500, reason: 'verify partial', full: false },
+  })
+  assert(part.status === 200 && part.data.refundedAmount >= 500 && part.data.status === 'CONFIRMED', 'T16 partial refund')
+  const full = await req<{ status: string; tickets: { status: string }[] }>(`/studio/bookings/${target.id}/refund`, {
+    method: 'POST',
+    token: admin.token,
+    body: { amount: 1, reason: 'verify full', full: true },
+  })
+  assert(full.status === 200 && full.data.status === 'REFUNDED' && full.data.tickets.every((t) => t.status !== 'VALID'), 'T16 full refund voids tickets')
+  console.log('[PASS] T16 sp_refund_booking (partial and full)')
+
+  // Organizer promo code, paused, refused at checkout.
+  const code = `V${crypto.randomUUID().slice(0, 6).toUpperCase().replace(/-/g, 'X')}`
+  const orgPromo = await req<{ id: number }>(`/studio/events/${ev}/promos`, {
+    method: 'POST',
+    token: admin.token,
+    body: { code, kind: 'PERCENT', amount: 10, usageLimit: 5, validFrom: new Date(Date.now() - 60_000).toISOString(), validTo: new Date(Date.now() + 86_400_000).toISOString() },
+  })
+  assert(orgPromo.status === 201, 'T17 create promo')
+  await req(`/studio/promos/${orgPromo.data.id}`, { method: 'PATCH', token: admin.token, body: { active: false } })
+  const pv = await req<{ error: { code: string } }>('/promo/validate', {
+    method: 'POST',
+    token: customer.token,
+    body: { code, eventId: ev, subtotal: 100000 },
+  })
+  assert(pv.status === 422, 'T17 paused promo refused')
+  console.log('[PASS] T17 Organizer promo codes')
+
+  // Guest-list tickets.
+  const comp = await req<{ source: string; total: number; tickets: unknown[] }>(`/studio/events/${ev}/comps`, {
+    method: 'POST',
+    token: admin.token,
+    body: { name: 'Verify Guest', email: 'guest@frontrow.test', tierKey: 'general', qty: 2, note: 'verify' },
+  })
+  assert(comp.status === 201 && comp.data.source === 'COMP' && comp.data.total === 0 && comp.data.tickets.length === 2, 'T18 comp tickets')
+  console.log('[PASS] T18 sp_issue_comp')
+
+  // Cancel an event: every booking refunded, payouts drop to NONE.
+  const cancel = await req<{ status: string }>(`/studio/events/109/cancel`, {
+    method: 'POST',
+    token: admin.token,
+    body: { reason: 'Cancelled by the verify script to test refunds.' },
+  })
+  assert(cancel.status === 200 && cancel.data.status === 'CANCELLED', 'T19 cancel event')
+  const left = await req<{ summary: { bookings: number } }>(`/studio/events/109/bookings?status=CONFIRMED`, { token: admin.token })
+  assert(left.data.summary.bookings === 0, 'T19 no confirmed bookings left')
+  const pay = await req<{ items: { eventId: number; status: string }[] }>('/studio/payouts', { token: admin.token })
+  assert(pay.data.items.find((p) => p.eventId === 109)?.status === 'NONE', 'T19 cancelled event pays nothing')
+  console.log('[PASS] T19 sp_cancel_event and payouts')
 
   console.log('\nAll verification checks passed!')
 }

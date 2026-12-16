@@ -2,7 +2,8 @@ import { http, HttpResponse } from 'msw'
 import { db } from '../db'
 import { apiError, latency } from '../http'
 
-const publicEvent = ({ organizerId: _o, soldPct: _s, ...e }: (typeof db.events)[number]) => e
+export const publicEvent = ({ soldPct: _s, rejectReason: _r, ...e }: (typeof db.events)[number]) =>
+  e
 
 export const eventHandlers = [
   // Mirrors view v_event_listing: only published events, basic filters, paging.
@@ -62,7 +63,8 @@ export const eventHandlers = [
     await latency()
     const e = db.events.find((x) => x.id === Number(params.id))
     // Completed events keep their page (tickets and reviews link to it); drafts stay hidden.
-    if (!e || (e.status !== 'PUBLISHED' && e.status !== 'COMPLETED'))
+    // Cancelled events keep theirs too, so ticket holders can read why.
+    if (!e || e.status === 'DRAFT' || e.status === 'PENDING')
       return apiError(404, 'NOT_FOUND', 'That event does not exist.')
     return HttpResponse.json(publicEvent(e))
   }),

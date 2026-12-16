@@ -6,6 +6,13 @@ import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError } from '@/api/client'
+import {
+  AGE_LABEL,
+  EVENT_TYPE_LABEL,
+  FACILITY_LABEL,
+  REFUND_LABEL,
+  type Event,
+} from '@/api/schemas'
 import { useEvent, useEvents } from '@/api/events'
 import { useEventLayout } from '@/api/venues'
 import { Badge, Skeleton } from '@/components/Badge'
@@ -41,8 +48,11 @@ export function EventPage() {
   const reduced = useReducedMotion()
   const location = useLocation()
   const event = useEvent(id)
-  const ended = event.data?.status === 'COMPLETED'
-  const layout = useEventLayout(event.data ? id : undefined)
+  const cancelled = event.data?.status === 'CANCELLED'
+  // Cancelled events read like ended ones: no seat map, no buying.
+  const ended = event.data?.status === 'COMPLETED' || cancelled
+  const paused = !!event.data?.salesPaused && !ended
+  const layout = useEventLayout(event.data && !cancelled ? id : undefined)
   const live = useSeatStatus(id, undefined, !!event.data && !ended)
   const [hoverTier, setHoverTier] = useState<TierKey | null>(null)
 
@@ -92,6 +102,7 @@ export function EventPage() {
   const e = event.data
   const seatsHref = `/events/${id}/seats`
   const soldOut = !!e && !ended && e.seatsLeft === 0
+  const publicTiers = e ? e.tiers.filter((t) => t.visibility !== 'HIDDEN') : []
 
   const organizer = e?.organizerName ?? 'FrontRow Live'
   const initials = organizer
@@ -114,10 +125,12 @@ export function EventPage() {
         },
         {
           icon: 'ticket',
-          label: ended ? 'Attendance' : 'Tickets left',
-          value: ended
-            ? `${(e.capacity - e.seatsLeft).toLocaleString()} of ${e.capacity.toLocaleString()}`
-            : `${e.seatsLeft.toLocaleString()} of ${e.capacity.toLocaleString()}`,
+          label: cancelled ? 'Tickets' : ended ? 'Attendance' : 'Tickets left',
+          value: cancelled
+            ? 'All refunded'
+            : ended
+              ? `${(e.capacity - e.seatsLeft).toLocaleString()} of ${e.capacity.toLocaleString()}`
+              : `${e.seatsLeft.toLocaleString()} of ${e.capacity.toLocaleString()}`,
         },
       ] as { icon: IconName; label: string; value: string }[])
     : []
@@ -194,18 +207,52 @@ export function EventPage() {
               <Skeleton className="h-20 w-full" />
             )}
 
+            {cancelled && (
+              <div className="flex items-start gap-3 rounded-2xl border border-err/30 bg-err/8 p-4 text-sm">
+                <Icon name="alert" size={18} className="mt-0.5 shrink-0 text-err" />
+                <div>
+                  <p className="font-medium">This event has been cancelled</p>
+                  <p className="text-ink-dim">
+                    {e?.cancelReason ?? 'The organizer cancelled it.'} Ticket holders have been
+                    refunded in full.
+                  </p>
+                </div>
+              </div>
+            )}
+            {paused && (
+              <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn/8 p-4 text-sm">
+                <Icon name="clock" size={18} className="mt-0.5 shrink-0 text-warn" />
+                <div>
+                  <p className="font-medium">Ticket sales are paused</p>
+                  <p className="text-ink-dim">
+                    The organizer has paused sales for now. Save the event and check back soon.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {e?.description && (
               <Reveal className="rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-1 sm:p-6">
                 <p className="text-[17px] leading-relaxed whitespace-pre-line">{e.description}</p>
-                <div className="mt-5 flex items-center gap-3 border-t border-line pt-4">
+                <Link
+                  to={e.organizerId ? `/organizers/${e.organizerId}` : '#'}
+                  className="group mt-5 flex items-center gap-3 border-t border-line pt-4"
+                >
                   <span className="grid size-10 place-items-center rounded-full bg-deep text-sm font-semibold text-deep-ink">
                     {initials}
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs text-ink-dim">Organized by</p>
-                    <p className="truncate text-sm font-semibold">{organizer}</p>
+                    <p className="text-xs text-ink-dim">Hosted by</p>
+                    <p className="truncate text-sm font-semibold group-hover:underline">
+                      {organizer}
+                    </p>
                   </div>
-                </div>
+                  {e.organizerId && (
+                    <span className="ml-auto text-sm text-brand group-hover:underline">
+                      More from them →
+                    </span>
+                  )}
+                </Link>
               </Reveal>
             )}
 
@@ -226,7 +273,7 @@ export function EventPage() {
                 </div>
                 <div className="-mx-2">
                   {e
-                    ? [...e.tiers]
+                    ? [...publicTiers]
                         .sort((a, b) => b.price - a.price)
                         .map((t) => {
                           const c = perTier.get(t.tierKey)
@@ -241,7 +288,12 @@ export function EventPage() {
                                 hoverTier === t.tierKey && 'bg-surface-2',
                               )}
                             >
-                              <TierChip tier={t.tierKey} label={t.name} />
+                              <div className="min-w-0">
+                                <TierChip tier={t.tierKey} label={t.name} />
+                                {t.perks && (
+                                  <p className="mt-1 pl-1 text-[11px] text-ink-dim">{t.perks}</p>
+                                )}
+                              </div>
                               <div className="ml-auto text-right">
                                 <p className="mono text-sm font-semibold">{formatPrice(t.price)}</p>
                                 <p className="mono text-[11px] text-ink-dim">
@@ -319,6 +371,8 @@ export function EventPage() {
               </section>
             </div>
 
+            {e?.details && <EventDetailsPanel event={e} />}
+
             {e && <Reviews eventId={e.id} ended={ended} />}
           </div>
 
@@ -373,7 +427,11 @@ export function EventPage() {
                   <div className="mt-5 flex items-center gap-2">
                     {ended ? (
                       <Badge tone="neutral" dot className="h-12 w-full justify-center text-sm">
-                        This event has ended
+                        {cancelled ? 'This event was cancelled' : 'This event has ended'}
+                      </Badge>
+                    ) : paused ? (
+                      <Badge tone="warn" dot className="h-12 w-full justify-center text-sm">
+                        Sales paused
                       </Badge>
                     ) : soldOut ? (
                       <Badge tone="err" dot className="h-12 w-full justify-center text-sm">
@@ -413,7 +471,11 @@ export function EventPage() {
               <p className="mono text-sm font-semibold">{formatPrice(e.priceFrom)}</p>
             </div>
             <HeartButton eventId={e.id} />
-            {soldOut ? (
+            {paused ? (
+              <Badge tone="warn" dot className="h-10 px-3 text-sm">
+                Sales paused
+              </Badge>
+            ) : soldOut ? (
               <Badge tone="err" dot className="h-10 px-3 text-sm">
                 Sold out
               </Badge>
@@ -508,5 +570,185 @@ function VenuePreview({
         )
       })}
     </svg>
+  )
+}
+
+/** Lineup, schedule, good-to-know, facilities, FAQs, policies, sponsors and photos. */
+function EventDetailsPanel({ event: e }: { event: Event }) {
+  const d = e.details!
+  const v = e.venueInfo
+  const know = [
+    ['Age', AGE_LABEL[d.ageLimit]],
+    ['Type', EVENT_TYPE_LABEL[d.eventType]],
+    ['Language', d.languages.join(', ')],
+    ['Gates open', d.doorsAt ? formatTime(d.doorsAt) : null],
+    ['Dress code', d.dressCode],
+    ['Refunds', REFUND_LABEL[d.refundPolicy]],
+  ].filter(([, x]) => x) as [string, string][]
+  const rules = [
+    ['Allowed', d.allowed],
+    ['Not allowed', d.prohibited],
+    ['Parking', d.parking],
+    ['Accessibility', d.accessibility],
+  ].filter(([, x]) => x)
+  return (
+    <div className="space-y-5">
+      {d.lineup.length > 0 && (
+        <section className="rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-1">
+          <h2 className="mb-3 text-xl font-semibold">Lineup</h2>
+          <ul className="flex flex-wrap gap-2">
+            {d.lineup.map((p) => (
+              <li
+                key={p.name + p.role}
+                className={cn(
+                  'rounded-2xl border px-3.5 py-2',
+                  p.headliner ? 'border-brand/40 bg-brand/8' : 'border-line bg-surface-2',
+                )}
+              >
+                <p className={cn('text-sm', p.headliner && 'font-semibold')}>{p.name}</p>
+                {p.role && <p className="text-[11px] text-ink-dim">{p.role}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {d.sessions.length > 0 && (
+        <section className="rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-1">
+          <h2 className="mb-1 text-xl font-semibold">Schedule</h2>
+          <p className="mb-3 text-sm text-ink-dim">One ticket gets you in on every day.</p>
+          <ul className="grid gap-2 sm:grid-cols-3">
+            {d.sessions.map((s) => (
+              <li key={s.label} className="rounded-2xl bg-surface-2 p-3 text-sm">
+                <p className="font-semibold">{s.label}</p>
+                <p className="text-ink-dim">
+                  {formatDate(s.startsAt)} · {formatTime(s.startsAt)}–{formatTime(s.endsAt)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-1">
+        <h2 className="mb-3 text-xl font-semibold">Good to know</h2>
+        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          {know.map(([k, x]) => (
+            <div key={k} className="flex justify-between gap-3 border-b border-line py-1.5">
+              <dt className="text-ink-dim">{k}</dt>
+              <dd className="text-right font-medium">{x}</dd>
+            </div>
+          ))}
+        </dl>
+        {d.earlyBird && new Date(d.earlyBird.endsAt) > new Date() && (
+          <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-brand/10 px-3 py-1 text-xs font-medium text-brand">
+            <Icon name="flame" size={13} /> Early-bird: {d.earlyBird.pct}% off until{' '}
+            {formatDate(d.earlyBird.endsAt)}
+          </p>
+        )}
+        {rules.length > 0 && (
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            {rules.map(([k, x]) => (
+              <div key={k}>
+                <p className="text-xs font-semibold tracking-wide text-ink-dim uppercase">{k}</p>
+                <p className="mt-1 text-sm">{x}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {v && (v.address || v.facilities.length > 0) && (
+        <section className="rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-1">
+          <h2 className="mb-1 text-xl font-semibold">Getting there</h2>
+          {v.address && (
+            <p className="flex items-center gap-1.5 text-sm">
+              <Icon name="pin" size={14} /> {v.address}
+            </p>
+          )}
+          {v.facilities.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {v.facilities.map((f) => (
+                <span key={f} className="rounded-full bg-surface-2 px-2.5 py-1 text-xs">
+                  ✓ {FACILITY_LABEL[f]}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+            {v.gates && (
+              <p>
+                <span className="block text-xs text-ink-dim">Entry</span>
+                {v.gates}
+              </p>
+            )}
+            {v.transport && (
+              <p>
+                <span className="block text-xs text-ink-dim">Transport</span>
+                {v.transport}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
+      {d.faqs.length > 0 && (
+        <section className="rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-1">
+          <h2 className="mb-2 text-xl font-semibold">FAQs</h2>
+          <div className="divide-y divide-line">
+            {d.faqs.map((f) => (
+              <details key={f.q} className="group py-3">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium">
+                  {f.q}
+                  <Icon
+                    name="chevron-down"
+                    size={16}
+                    className="shrink-0 transition-transform group-open:rotate-180"
+                  />
+                </summary>
+                <p className="mt-2 text-sm text-ink-dim">{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {d.gallery.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-xl font-semibold">Photos</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {d.gallery.map((src) => (
+              <img
+                key={src.slice(-40)}
+                src={src}
+                alt=""
+                loading="lazy"
+                className="aspect-square w-full rounded-2xl object-cover"
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {(d.sponsors.length > 0 || d.contactEmail || d.contactPhone || d.terms) && (
+        <section className="grid gap-5 rounded-[var(--radius-card)] border border-line bg-surface p-5 text-sm shadow-1 sm:grid-cols-2">
+          {d.sponsors.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold tracking-wide text-ink-dim uppercase">Sponsors</p>
+              <p className="mt-1">{d.sponsors.map((x) => x.name).join(' · ')}</p>
+            </div>
+          )}
+          {(d.contactEmail || d.contactPhone) && (
+            <div>
+              <p className="text-xs font-semibold tracking-wide text-ink-dim uppercase">
+                Questions?
+              </p>
+              <p className="mt-1">{[d.contactEmail, d.contactPhone].filter(Boolean).join(' · ')}</p>
+            </div>
+          )}
+          {d.terms && <p className="text-xs text-ink-dim sm:col-span-2">{d.terms}</p>}
+        </section>
+      )}
+    </div>
   )
 }

@@ -2,11 +2,12 @@
 // The original @frontrow.test accounts share DEMO_PASSWORD (the backend verify script uses
 // them); the @gmail.com accounts use EASY_PASSWORD so they are quick to type in a demo.
 
-import type { Category, Event, Role, Tier } from '@/api/schemas'
+import type { Category, Event, Role, Tier, VenueInfo } from '@/api/schemas'
 import { DEFAULT_PARAMS, generateLayout, layoutStats } from '@/features/venue/generators'
 import type { VenueLayout } from '@/features/venue/types'
 
 import { DEMO_PASSWORD, EASY_PASSWORD } from './demo'
+import { EVENT_OWNER, seedEventDetails, tierExtras, VENUE_INFO } from './seedDetails'
 export { DEMO_PASSWORD, EASY_PASSWORD }
 
 export interface DbUser {
@@ -42,12 +43,25 @@ export const seedUsers: DbUser[] = [
   user(12, 'Mahnoor Sheikh', 'mahnoor@gmail.com', 'CUSTOMER'),
   user(13, 'Zain Qureshi', 'zain@gmail.com', 'CUSTOMER'),
   user(14, 'Sara Javed', 'sara@gmail.com', 'CUSTOMER'),
+  // More hosts, one of each kind, so the studio and the public organizer pages have variety.
+  user(15, 'Danish Mirza', 'venue@gmail.com', 'ORGANIZER'),
+  user(16, 'Saad Anwar', 'sports@gmail.com', 'ORGANIZER'),
+  user(17, 'Maham Zaidi', 'theatre@gmail.com', 'ORGANIZER'),
+  user(18, 'Hassan Tariq', 'campus@gmail.com', 'ORGANIZER'),
+  user(19, 'Rabia Khalid', 'comedy@gmail.com', 'ORGANIZER'),
+  user(20, 'Owais Farooq', 'tech@gmail.com', 'ORGANIZER'),
 ]
 
 /** What each organizer account trades as. Shown on event pages. */
 export const ORGANIZER_BRAND: Record<number, string> = {
   2: 'FrontRow Live',
   7: 'Zara Hussain Productions',
+  15: 'Liberty Arena Group',
+  16: 'Two Rivers Sports League',
+  17: 'Curtain Call Theatre Co.',
+  18: 'Campus Collective',
+  19: 'Laugh Lane Comedy',
+  20: 'DevSummit PK',
 }
 
 export interface DbVenue {
@@ -56,6 +70,9 @@ export interface DbVenue {
   kind: Event['venueKind']
   city: string
   capacity: number
+  info?: VenueInfo
+  /** The organizer who built and runs it (custom venues); seed venues may have one too. */
+  ownerId?: number
 }
 
 const venueDefs: Omit<DbVenue, 'capacity'>[] = [
@@ -83,6 +100,8 @@ export const venueLayouts: Record<number, VenueLayout> = Object.fromEntries(
 export const seedVenues: DbVenue[] = venueDefs.map((v) => ({
   ...v,
   capacity: layoutStats(venueLayouts[v.id]).capacity,
+  info: VENUE_INFO[v.id],
+  ownerId: v.id === 2 || v.id === 10 ? 15 : undefined,
 }))
 
 const rs = (rupees: number) => rupees * 100
@@ -444,6 +463,7 @@ const eventSeeds: EventSeed[] = [
     hour: 20,
     soldPct: 0.18,
     organizerId: Z,
+    hours: 52,
     description:
       'An open-air night of qawwali and sufi kalaam by the water. Seating is on the lawn, with chai served through the night.',
   },
@@ -981,15 +1001,23 @@ const pastSeeds: EventSeed[] = [
   },
 ]
 
+/** The one cancelled seed event (its tickets were refunded) and the one with sales paused. */
+export const CANCELLED_EVENT = 133
+export const PAUSED_EVENT = 126
+
 function build(s: EventSeed, id: number, status: DbEvent['status']): DbEvent {
   const venue = seedVenues.find((v) => v.id === s.venueId)!
-  const tiers = s.price === undefined ? tierSets[venue.kind] : priced(venue.kind, s.price)
+  const base = s.price === undefined ? tierSets[venue.kind] : priced(venue.kind, s.price)
+  const tiers = base.map((t) => ({ ...t, ...tierExtras(id, t.tierKey, venueLayouts[venue.id]) }))
   const prices = tiers.map((t) => t.price)
   const start = startsAt(s.daysAhead, s.hour)
+  const organizerId = EVENT_OWNER[id] ?? s.organizerId
+  const cancelled = id === CANCELLED_EVENT
+  const details = seedDetails(s, start)
   return {
     id,
-    organizerId: s.organizerId,
-    organizerName: ORGANIZER_BRAND[s.organizerId],
+    organizerId,
+    organizerName: ORGANIZER_BRAND[organizerId],
     featured: s.featured ?? false,
     title: s.title,
     subtitle: s.subtitle,
@@ -999,7 +1027,6 @@ function build(s: EventSeed, id: number, status: DbEvent['status']): DbEvent {
     venueName: venue.name,
     venueKind: venue.kind,
     startsAt: start,
-    status,
     posterHue: (id * 47 + 12) % 360,
     tiers,
     priceFrom: Math.min(...prices),
@@ -1007,7 +1034,20 @@ function build(s: EventSeed, id: number, status: DbEvent['status']): DbEvent {
     capacity: venue.capacity,
     seatsLeft: Math.round(venue.capacity * (1 - s.soldPct)),
     soldPct: s.soldPct,
-    ...seedDetails(s, start),
+    ...details,
+    status: cancelled ? 'CANCELLED' : status,
+    details: seedEventDetails(
+      { id, slug: s.slug, title: s.title, category: s.category },
+      start,
+      details.endsAt,
+      details.saleStart,
+      details.saleEnd,
+    ),
+    venueInfo: venue.info,
+    salesPaused: id === PAUSED_EVENT,
+    cancelReason: cancelled
+      ? 'The lead dancer was injured in rehearsal and the company has postponed the run. Every ticket has been refunded in full.'
+      : null,
   } satisfies DbEvent
 }
 

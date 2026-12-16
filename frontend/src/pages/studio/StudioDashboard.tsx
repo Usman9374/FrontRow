@@ -14,6 +14,7 @@ import { ROLE_LABEL, useSession } from '@/features/auth/session'
 import { ChartCard } from '@/features/analytics/ChartCard'
 import { SalesAreaChart } from '@/features/analytics/charts'
 import { compactRs } from '@/features/analytics/format'
+import { OnboardingCard } from '@/features/studio/Onboarding'
 import { StudioNav } from '@/features/studio/StudioNav'
 import { formatDate, formatTime } from '@/lib/format'
 import { Stagger, StaggerItem } from '@/motion/primitives'
@@ -43,6 +44,7 @@ export function StudioDashboard() {
         }
       />
       <StudioNav />
+      {user.role === 'ORGANIZER' && <OnboardingCard compact />}
 
       {stats.isError ? (
         <ErrorState
@@ -148,7 +150,7 @@ export function StudioDashboard() {
                     const pct = e.capacity ? Math.round((e.ticketsSold / e.capacity) * 100) : 0
                     return (
                       <li key={e.id} className="py-3">
-                        <Link to={`/studio/events/${e.id}/bookings`} className="group block">
+                        <Link to={`/studio/events/${e.id}`} className="group block">
                           <div className="flex items-baseline justify-between gap-3">
                             <p className="truncate font-medium group-hover:text-brand">{e.title}</p>
                             <span className="mono shrink-0 text-xs text-ink-dim">{pct}%</span>

@@ -20,8 +20,9 @@ import {
 } from '../analytics'
 import { db } from '../db'
 import { apiError, iso, latency, signedIn } from '../http'
-import { audit, saveLedger } from '../ledger'
-import { ORGANIZER_BRAND, venueLayouts, type DbEvent, type DbUser } from '../seed'
+import { audit, ledger, saveLedger } from '../ledger'
+import { brandOf } from '../organizers'
+import { venueLayouts, type DbEvent, type DbUser } from '../seed'
 import { registerVenue, studio, upsertEvent } from '../studio'
 
 const DAY = 86_400_000
@@ -31,10 +32,17 @@ const canSee = (user: DbUser, e: DbEvent) => user.role === 'ADMIN' || e.organize
 
 export function studioEventView(e: DbEvent) {
   const { soldPct: _s, ...rest } = e
-  const totals = e.status === 'PUBLISHED' || e.status === 'COMPLETED' ? eventTotals(e) : null
+  const sold = e.status === 'PUBLISHED' || e.status === 'COMPLETED' || e.status === 'CANCELLED'
+  const totals = sold ? eventTotals(e) : null
+  const refunded = sold ? eventBookings(e).reduce((n, b) => n + b.refunded, 0) : 0
+  const comps = ledger.bookings
+    .filter((b) => b.eventId === e.id && b.source === 'COMP' && b.status === 'CONFIRMED')
+    .reduce((n, b) => n + b.items.reduce((m, i) => m + i.qty, 0), 0)
   return {
     ...rest,
-    organizerName: db.users.find((u) => u.id === e.organizerId)?.fullName ?? 'Unknown',
+    organizerName: brandOf(e.organizerId),
+    refunded,
+    comps,
     ticketsSold: totals?.tickets ?? 0,
     revenue: totals?.revenue ?? 0,
     checkedIn: totals?.checkedIn ?? 0,
@@ -176,9 +184,15 @@ export const studioHandlers = [
     await latency()
     const g = signedIn(request, STUDIO_ROLES)
     if (g.error) return g.error
-    return HttpResponse.json({
-      items: db.venues.map((v) => ({ ...v, tierKeys: tierKeysOf(v.id) })),
-    })
+    // Every venue can be booked by any organizer; only its owner edits its details.
+    const items = db.venues.map((v) => ({
+      ...v,
+      tierKeys: tierKeysOf(v.id),
+      params: studio.venues.find((c) => c.id === v.id)?.params as
+        Record<string, unknown> | undefined,
+      events: db.events.filter((e) => e.venueId === v.id).length,
+    }))
+    return HttpResponse.json({ items })
   }),
 
   http.get('/api/studio/venues/:id/layout', async ({ request, params }) => {
@@ -256,6 +270,8 @@ export const studioHandlers = [
               city: body.venue.city,
               kind: body.venue.kind,
               params,
+              info: body.venue.info,
+              ownerId: prior?.ownerId ?? existing?.organizerId ?? g.user.id,
             }
             const row = registerVenue(v)
             if (row.capacity < 10 || row.capacity > 80_000) {
@@ -307,11 +323,30 @@ export const studioHandlers = [
             'tiers',
           )
         const finalTiers = locked
-          ? existing!.tiers.map((t) => ({
-              ...t,
-              price: body.tiers.find((b) => b.tierKey === t.tierKey)?.price ?? t.price,
-            }))
+          ? existing!.tiers.map((t) => {
+              const b = body.tiers.find((x) => x.tierKey === t.tierKey)
+              return b
+                ? { ...t, price: b.price, cap: b.cap, perks: b.perks, visibility: b.visibility }
+                : t
+            })
           : tiers.map((t) => t!)
+        // A tier can't be capped above the seats it has.
+        const layoutNow = venueLayouts[venueId]
+        for (const [i, t] of finalTiers.entries()) {
+          if (!t.cap) continue
+          const capacity = layoutNow.zones
+            .filter((z) => z.tier === t.tierKey)
+            .reduce((n, z) => n + z.capacity, 0)
+          if (t.cap > capacity)
+            return apiError(
+              422,
+              'VALIDATION',
+              `${t.name} has ${capacity.toLocaleString('en-PK')} places; cap it at that or less.`,
+              `tiers.${i}.cap`,
+            )
+        }
+        if (finalTiers.every((t) => t.visibility === 'HIDDEN'))
+          return apiError(422, 'VALIDATION', 'At least one tier must be on public sale.', 'tiers')
         const prices = finalTiers.map((t) => t.price)
 
         const id = existing?.id ?? studio.seq.event++
@@ -319,10 +354,7 @@ export const studioHandlers = [
         const row: DbEvent = {
           id,
           organizerId: existing?.organizerId ?? g.user.id,
-          organizerName:
-            existing?.organizerName ??
-            ORGANIZER_BRAND[existing?.organizerId ?? g.user.id] ??
-            g.user.fullName,
+          organizerName: brandOf(existing?.organizerId ?? g.user.id),
           featured: existing?.featured ?? false,
           title: body.title,
           subtitle: body.subtitle,
@@ -339,7 +371,10 @@ export const studioHandlers = [
           maxPerOrder: body.maxPerOrder,
           status: existing?.status ?? 'DRAFT',
           posterHue: body.posterHue,
-          posterUrl: body.posterUrl,
+          // Seed events use a stock photo the form can't send back: keep it unless replaced.
+          posterUrl:
+            body.posterUrl ??
+            (existing?.posterUrl?.startsWith('/images/') ? existing.posterUrl : null),
           tiers: finalTiers,
           priceFrom: Math.min(...prices),
           priceTo: Math.max(...prices),
@@ -348,6 +383,10 @@ export const studioHandlers = [
           soldPct: existing?.soldPct ?? 0,
           rejectReason: existing?.rejectReason ?? null,
           createdAt: existing?.createdAt ?? new Date().toISOString(),
+          details: body.details,
+          venueInfo: venue.info ?? null,
+          salesPaused: existing?.salesPaused ?? false,
+          cancelReason: existing?.cancelReason ?? null,
         }
         upsertEvent(row)
         audit({
@@ -428,6 +467,9 @@ export const studioHandlers = [
     const ok = rows.filter((b) => b.status === 'CONFIRMED')
     return HttpResponse.json({
       items: rows.slice((page - 1) * pageSize, page * pageSize).map((b) => ({
+        id: b.bookingId ?? null,
+        refundedAmount: b.refunded,
+        source: b.source,
         ref: b.ref,
         name: b.name,
         email: b.email,
@@ -446,7 +488,7 @@ export const studioHandlers = [
       summary: {
         bookings: new Set(ok.map((b) => b.ref)).size,
         tickets: ok.reduce((n, b) => n + b.qty, 0),
-        revenue: ok.reduce((n, b) => n + b.total, 0),
+        revenue: ok.reduce((n, b) => n + b.total - b.refunded, 0),
         checkedIn: ok.reduce((n, b) => n + b.checkedIn, 0),
       },
     })

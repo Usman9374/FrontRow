@@ -5,7 +5,9 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useCancelBooking, useMyBookings } from '@/api/booking'
 import type { ApiError } from '@/api/client'
-import type { Booking } from '@/api/schemas'
+import { REFUND_LABEL, type Booking } from '@/api/schemas'
+import { useInbox } from '@/api/studio'
+import { Icon } from '@/components/Icon'
 import { Badge, Skeleton } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { Dialog } from '@/components/Dialog'
@@ -18,8 +20,11 @@ import { WalletNav } from '@/features/tickets/WalletNav'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
 import { Stagger, StaggerItem } from '@/motion/primitives'
 
-function statusOf(b: Booking): { label: string; tone: 'ok' | 'err' | 'neutral' } {
-  if (b.status === 'CANCELLED') return { label: 'Cancelled', tone: 'err' }
+function statusOf(b: Booking): { label: string; tone: 'ok' | 'err' | 'neutral' | 'warn' } {
+  if (b.event.status === 'CANCELLED') return { label: 'Event cancelled · refunded', tone: 'err' }
+  if (b.status === 'REFUNDED') return { label: 'Refunded by organizer', tone: 'err' }
+  if (b.status === 'CANCELLED') return { label: 'Cancelled · refunded', tone: 'err' }
+  if (b.refundedAmount) return { label: 'Part refunded', tone: 'warn' }
   if (new Date(b.event.startsAt).getTime() <= Date.now())
     return { label: 'Attended', tone: 'neutral' }
   return { label: 'Confirmed', tone: 'ok' }
@@ -30,6 +35,7 @@ export function BookingsPage() {
   const navigate = useNavigate()
   const cancel = useCancelBooking()
   const [confirm, setConfirm] = useState<Booking | null>(null)
+  const inbox = useInbox()
 
   const doCancel = async () => {
     if (!confirm) return
@@ -45,6 +51,27 @@ export function BookingsPage() {
   return (
     <Container className="pb-24">
       <PageHeader eyebrow="Wallet" title="Booking history" actions={<WalletNav />} />
+
+      {inbox.data && inbox.data.items.length > 0 && (
+        <section className="mb-8 rounded-[var(--radius-card)] border border-line bg-surface p-5">
+          <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
+            <Icon name="bell" size={18} /> Messages from organizers
+          </h2>
+          <ul className="space-y-3">
+            {inbox.data.items.slice(0, 5).map((a) => (
+              <li key={a.id} className="rounded-2xl bg-surface-2 p-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="font-semibold">{a.title}</p>
+                  <span className="text-xs text-ink-dim">
+                    {a.fromName} · {a.eventTitle} · {formatDate(a.createdAt)}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm whitespace-pre-line text-ink-dim">{a.body}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {bookings.isError ? (
         <ErrorState
@@ -98,6 +125,11 @@ export function BookingsPage() {
                       </div>
                       <div className="text-right">
                         <p className="mono text-xl font-semibold">{formatPrice(b.total)}</p>
+                        {b.refundedAmount ? (
+                          <p className="mono text-xs text-err">
+                            refunded {formatPrice(b.refundedAmount)}
+                          </p>
+                        ) : null}
                         {b.discount > 0 && (
                           <p className="mono text-xs text-ok">
                             {b.promoCode} −{formatPrice(b.discount)}
@@ -142,6 +174,16 @@ export function BookingsPage() {
                         )}
                       </div>
                     </div>
+                    {b.refundReason && b.status !== 'CANCELLED' && (
+                      <p className="mt-2 text-xs text-ink-dim">
+                        Organizer’s note: {b.refundReason}
+                      </p>
+                    )}
+                    {b.refundPolicy && b.status === 'CONFIRMED' && (
+                      <p className="mt-2 text-right text-xs text-ink-dim">
+                        {REFUND_LABEL[b.refundPolicy]}
+                      </p>
+                    )}
                     {b.status === 'CONFIRMED' && !b.canCancel && b.cancelBlockedReason && (
                       <p className="mt-2 text-right text-xs text-ink-dim">
                         {b.cancelBlockedReason}
@@ -177,8 +219,11 @@ export function BookingsPage() {
       >
         {confirm && (
           <p className="rounded-xl bg-surface-2 px-4 py-3 text-sm">
-            Refund of <span className="mono font-semibold">{formatPrice(confirm.total)}</span> to
-            the original payment method (simulated).
+            Refund of{' '}
+            <span className="mono font-semibold">
+              {formatPrice(confirm.total - (confirm.refundedAmount ?? 0))}
+            </span>{' '}
+            to the original payment method (simulated).
           </p>
         )}
       </Dialog>

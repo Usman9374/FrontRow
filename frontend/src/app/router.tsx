@@ -70,6 +70,46 @@ const studioRoutes = [
     ),
   },
   {
+    path: '/studio/events/:id',
+    lazy: guarded(
+      STUDIO,
+      () => import('@/pages/studio/EventManagePage'),
+      (m) => m.EventManagePage,
+    ),
+  },
+  {
+    path: '/studio/onboarding',
+    lazy: guarded(
+      ['ORGANIZER'],
+      () => import('@/pages/studio/OrganizerPages'),
+      (m) => m.OnboardingPage,
+    ),
+  },
+  {
+    path: '/studio/profile',
+    lazy: guarded(
+      ['ORGANIZER'],
+      () => import('@/pages/studio/OrganizerPages'),
+      (m) => m.OrganizerProfilePage,
+    ),
+  },
+  {
+    path: '/studio/venues',
+    lazy: guarded(
+      STUDIO,
+      () => import('@/pages/studio/OrganizerPages'),
+      (m) => m.StudioVenuesPage,
+    ),
+  },
+  {
+    path: '/studio/payouts',
+    lazy: guarded(
+      STUDIO,
+      () => import('@/pages/studio/OrganizerPages'),
+      (m) => m.PayoutsPage,
+    ),
+  },
+  {
     path: '/studio/events/:id/bookings',
     lazy: guarded(
       STUDIO,
@@ -116,6 +156,13 @@ export const router = createBrowserRouter([
           {
             path: '/events/:id/seats',
             lazy: () => import('@/pages/seats/SeatsPage').then((m) => ({ Component: m.SeatsPage })),
+          },
+          {
+            path: '/organizers/:id',
+            lazy: () =>
+              import('@/pages/studio/OrganizerPages').then((m) => ({
+                Component: m.OrganizerPublicPage,
+              })),
           },
           { path: '/login', element: <LoginPage /> },
           { path: '/register', element: <RegisterPage /> },

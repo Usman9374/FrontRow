@@ -1,8 +1,13 @@
 import { query, queryOne } from '../db/oracle.js'
 import type { Category, Role, TierKey, VenueKind } from '../schemas/index.js'
+import {
+  emptyDetails,
+  REFUND_CUTOFF_MS,
+  REFUND_LABEL,
+  type EventDetails,
+  type RefundPolicy,
+} from '../schemas/organizer.contract.js'
 import { requireIsoUtc, toIsoUtc } from './dates.js'
-
-const CANCEL_CUTOFF_MS = 48 * 3_600_000
 
 export interface EventListingRow {
   EVENT_ID: number
@@ -30,6 +35,115 @@ export interface EventListingRow {
   PRICE_TO: number
   CAPACITY: number
   SEATS_LEFT: number
+  EVENT_TYPE?: EventDetails['eventType']
+  AGE_LIMIT?: EventDetails['ageLimit']
+  DOORS_AT?: Date | null
+  REFUND_POLICY?: RefundPolicy
+  FEE_MODE?: EventDetails['feeMode']
+  EARLY_BIRD_END?: Date | null
+  EARLY_BIRD_PCT?: number | null
+  SALES_PAUSED?: 'Y' | 'N'
+  CANCEL_REASON?: string | null
+  ONLINE_URL?: string | null
+  DETAILS_JSON?: string | null
+  VENUE_ADDRESS?: string | null
+  VENUE_FACILITIES?: string | null
+  VENUE_GATES?: string | null
+  VENUE_TRANSPORT?: string | null
+}
+
+/** Lineup, days and FAQs live in their own tables; loaded per batch of events. */
+export interface EventExtras {
+  lineup: EventDetails['lineup']
+  sessions: EventDetails['sessions']
+  faqs: EventDetails['faqs']
+}
+
+export async function loadEventExtras(eventIds: number[]): Promise<Map<number, EventExtras>> {
+  const map = new Map<number, EventExtras>()
+  if (eventIds.length === 0) return map
+  const placeholders = eventIds.map((_, i) => `:id${i}`).join(',')
+  const binds: Record<string, number> = {}
+  eventIds.forEach((id, i) => {
+    binds[`id${i}`] = id
+  })
+  const get = (id: number) => {
+    let x = map.get(id)
+    if (!x) {
+      x = { lineup: [], sessions: [], faqs: [] }
+      map.set(id, x)
+    }
+    return x
+  }
+  const [perf, sess, faqs] = await Promise.all([
+    query<{ EVENT_ID: number; NAME: string; ROLE: string | null; HEADLINER: 'Y' | 'N' }>(
+      `SELECT event_id, name, role, headliner FROM event_performers
+        WHERE event_id IN (${placeholders}) ORDER BY event_id, position`,
+      binds,
+    ),
+    query<{ EVENT_ID: number; LABEL: string; STARTS_AT: Date; ENDS_AT: Date }>(
+      `SELECT event_id, label, starts_at, ends_at FROM event_sessions
+        WHERE event_id IN (${placeholders}) ORDER BY event_id, starts_at`,
+      binds,
+    ),
+    query<{ EVENT_ID: number; QUESTION: string; ANSWER: string }>(
+      `SELECT event_id, question, answer FROM event_faqs
+        WHERE event_id IN (${placeholders}) ORDER BY event_id, position`,
+      binds,
+    ),
+  ])
+  for (const r of perf)
+    get(r.EVENT_ID).lineup.push({ name: r.NAME, role: r.ROLE ?? '', headliner: r.HEADLINER === 'Y' })
+  for (const r of sess)
+    get(r.EVENT_ID).sessions.push({
+      label: r.LABEL,
+      startsAt: requireIsoUtc(r.STARTS_AT),
+      endsAt: requireIsoUtc(r.ENDS_AT),
+    })
+  for (const r of faqs) get(r.EVENT_ID).faqs.push({ q: r.QUESTION, a: r.ANSWER })
+  return map
+}
+
+function parseJson<T>(s: string | null | undefined, fallback: T): T {
+  if (!s) return fallback
+  try {
+    return JSON.parse(s) as T
+  } catch {
+    return fallback
+  }
+}
+
+/** The event's details object, from its columns, its JSON and its child tables. */
+export function eventDetails(e: EventListingRow, extras?: EventExtras): EventDetails | null {
+  if (!e.EVENT_TYPE) return null
+  const json = parseJson<Partial<EventDetails>>(e.DETAILS_JSON, {})
+  return {
+    ...emptyDetails(),
+    ...json,
+    eventType: e.EVENT_TYPE,
+    ageLimit: e.AGE_LIMIT ?? 'ALL',
+    doorsAt: toIsoUtc(e.DOORS_AT ?? null),
+    refundPolicy: e.REFUND_POLICY ?? '48H',
+    feeMode: e.FEE_MODE ?? 'PASS',
+    earlyBird:
+      e.EARLY_BIRD_END && e.EARLY_BIRD_PCT
+        ? { endsAt: requireIsoUtc(e.EARLY_BIRD_END), pct: e.EARLY_BIRD_PCT }
+        : null,
+    onlineUrl: e.ONLINE_URL ?? '',
+    lineup: extras?.lineup ?? [],
+    sessions: extras?.sessions ?? [],
+    faqs: extras?.faqs ?? [],
+  }
+}
+
+export function venueInfoOf(e: EventListingRow) {
+  if (e.VENUE_FACILITIES === undefined) return null
+  return {
+    address: e.VENUE_ADDRESS ?? '',
+    facilities: parseJson<string[]>(e.VENUE_FACILITIES, []),
+    gates: e.VENUE_GATES ?? '',
+    transport: e.VENUE_TRANSPORT ?? '',
+  }
 }
 
 export interface TierRow {
@@ -37,10 +151,22 @@ export interface TierRow {
   TIER_KEY: TierKey
   NAME: string
   PRICE: number
+  QTY_CAP: number | null
+  PERKS: string | null
+  VISIBILITY: 'PUBLIC' | 'HIDDEN'
 }
 
-export async function loadTiersByEventIds(eventIds: number[]): Promise<Map<number, { tierKey: TierKey; name: string; price: number }[]>> {
-  const map = new Map<number, { tierKey: TierKey; name: string; price: number }[]>()
+export interface TierView {
+  tierKey: TierKey
+  name: string
+  price: number
+  cap: number | null
+  perks: string
+  visibility: 'PUBLIC' | 'HIDDEN'
+}
+
+export async function loadTiersByEventIds(eventIds: number[]): Promise<Map<number, TierView[]>> {
+  const map = new Map<number, TierView[]>()
   if (eventIds.length === 0) return map
   const placeholders = eventIds.map((_, i) => `:id${i}`).join(',')
   const binds: Record<string, number> = {}
@@ -48,7 +174,7 @@ export async function loadTiersByEventIds(eventIds: number[]): Promise<Map<numbe
     binds[`id${i}`] = id
   })
   const rows = await query<TierRow>(
-    `SELECT event_id, tier_key, name, price
+    `SELECT event_id, tier_key, name, price, qty_cap, perks, visibility
        FROM ticket_tiers
       WHERE event_id IN (${placeholders})
       ORDER BY tier_id`,
@@ -56,16 +182,20 @@ export async function loadTiersByEventIds(eventIds: number[]): Promise<Map<numbe
   )
   for (const r of rows) {
     const arr = map.get(r.EVENT_ID) ?? []
-    arr.push({ tierKey: r.TIER_KEY, name: r.NAME, price: r.PRICE })
+    arr.push({
+      tierKey: r.TIER_KEY,
+      name: r.NAME,
+      price: r.PRICE,
+      cap: r.QTY_CAP ?? null,
+      perks: r.PERKS ?? '',
+      visibility: r.VISIBILITY ?? 'PUBLIC',
+    })
     map.set(r.EVENT_ID, arr)
   }
   return map
 }
 
-export function serializeEvent(
-  e: EventListingRow,
-  tiers: { tierKey: TierKey; name: string; price: number }[],
-) {
+export function serializeEvent(e: EventListingRow, tiers: TierView[], extras?: EventExtras) {
   return {
     id: e.EVENT_ID,
     title: e.TITLE,
@@ -85,6 +215,11 @@ export function serializeEvent(
     capacity: e.CAPACITY,
     posterUrl: e.POSTER_URL ?? null,
     description: e.DESCRIPTION ?? '',
+    organizerId: e.ORGANIZER_USER_ID,
+    details: eventDetails(e, extras),
+    venueInfo: venueInfoOf(e),
+    salesPaused: e.SALES_PAUSED === 'Y',
+    cancelReason: e.CANCEL_REASON ?? null,
   }
 }
 
@@ -117,7 +252,7 @@ export function serializeEventSummary(e: {
 export async function loadStudioEvents(rows: EventListingRow[]) {
   if (rows.length === 0) return []
   const ids = rows.map((r) => r.EVENT_ID)
-  const tiersMap = await loadTiersByEventIds(ids)
+  const [tiersMap, extrasMap] = await Promise.all([loadTiersByEventIds(ids), loadEventExtras(ids)])
 
   const placeholders = ids.map((_, i) => `:eid${i}`).join(',')
   const binds: Record<string, number> = {}
@@ -125,18 +260,20 @@ export async function loadStudioEvents(rows: EventListingRow[]) {
     binds[`eid${i}`] = id
   })
 
-  const [orgRows, salesRows, checkInRows] = await Promise.all([
+  const [orgRows, salesRows, checkInRows, refundRows] = await Promise.all([
     query<{ EVENT_ID: number; FULL_NAME: string }>(
-      `SELECT e.event_id, u.full_name
+      `SELECT e.event_id, NVL(o.org_name, u.full_name) AS full_name
          FROM events e
          JOIN users u ON u.user_id = e.organizer_user_id
+         LEFT JOIN organizers o ON o.user_id = e.organizer_user_id
         WHERE e.event_id IN (${placeholders})`,
       binds,
     ),
-    query<{ EVENT_ID: number; TICKETS_SOLD: number; REVENUE: number }>(
+    query<{ EVENT_ID: number; TICKETS_SOLD: number; COMPS: number; REVENUE: number }>(
       `SELECT b.event_id,
-              NVL(SUM(bi.qty), 0) AS tickets_sold,
-              NVL(SUM(ROUND(bi.qty * bi.unit_price * CASE WHEN b.subtotal > 0 THEN b.total / b.subtotal ELSE 1 END)), 0) AS revenue
+              NVL(SUM(CASE WHEN b.source = 'ONLINE' THEN bi.qty END), 0) AS tickets_sold,
+              NVL(SUM(CASE WHEN b.source = 'COMP' THEN bi.qty END), 0) AS comps,
+              NVL(SUM(ROUND(bi.qty * bi.unit_price * CASE WHEN b.subtotal > 0 THEN (b.total - b.refunded_amount) / b.subtotal ELSE 1 END)), 0) AS revenue
          FROM bookings b
          JOIN booking_items bi ON bi.booking_id = b.booking_id
         WHERE b.event_id IN (${placeholders})
@@ -152,16 +289,24 @@ export async function loadStudioEvents(rows: EventListingRow[]) {
         GROUP BY event_id`,
       binds,
     ),
+    query<{ EVENT_ID: number; REFUNDED: number }>(
+      `SELECT event_id, NVL(SUM(amount), 0) AS refunded
+         FROM refunds
+        WHERE event_id IN (${placeholders})
+        GROUP BY event_id`,
+      binds,
+    ),
   ])
+  const refundMap = new Map(refundRows.map((r) => [r.EVENT_ID, r.REFUNDED]))
 
   const orgMap = new Map(orgRows.map((r) => [r.EVENT_ID, r.FULL_NAME]))
   const salesMap = new Map(salesRows.map((r) => [r.EVENT_ID, r]))
   const ciMap = new Map(checkInRows.map((r) => [r.EVENT_ID, r.CHECKED_IN]))
 
   return rows.map((e) => {
-    const base = serializeEvent(e, tiersMap.get(e.EVENT_ID) ?? [])
+    const base = serializeEvent(e, tiersMap.get(e.EVENT_ID) ?? [], extrasMap.get(e.EVENT_ID))
     const s = salesMap.get(e.EVENT_ID)
-    const showSales = e.STATUS === 'PUBLISHED' || e.STATUS === 'COMPLETED'
+    const showSales = e.STATUS === 'PUBLISHED' || e.STATUS === 'COMPLETED' || e.STATUS === 'CANCELLED'
     return {
       ...base,
       description: e.DESCRIPTION ?? '',
@@ -177,6 +322,8 @@ export async function loadStudioEvents(rows: EventListingRow[]) {
       revenue: showSales ? (s?.REVENUE ?? 0) : 0,
       checkedIn: showSales ? (ciMap.get(e.EVENT_ID) ?? 0) : 0,
       venueLocked: e.STATUS === 'PUBLISHED' || e.STATUS === 'COMPLETED',
+      refunded: refundMap.get(e.EVENT_ID) ?? 0,
+      comps: s?.COMPS ?? 0,
     }
   })
 }
@@ -353,8 +500,12 @@ export async function loadBookingView(bookingId: number, replayed = false) {
     BOOKING_ID: number
     REF: string
     CLIENT_REQUEST_ID: string
-    STATUS: 'CONFIRMED' | 'CANCELLED'
+    STATUS: 'CONFIRMED' | 'CANCELLED' | 'REFUNDED'
     EVENT_ID: number
+    SOURCE: 'ONLINE' | 'COMP'
+    REFUNDED_AMOUNT: number
+    REFUND_POLICY: RefundPolicy
+    REFUND_REASON: string | null
     ATTENDEE_NAME: string
     ATTENDEE_EMAIL: string
     ATTENDEE_PHONE: string
@@ -375,6 +526,9 @@ export async function loadBookingView(bookingId: number, replayed = false) {
     EV_STATUS: 'DRAFT' | 'PENDING' | 'PUBLISHED' | 'CANCELLED' | 'COMPLETED'
   }>(
     `SELECT b.booking_id, b.ref, b.client_request_id, b.status, b.event_id,
+            b.source, b.refunded_amount, e.refund_policy,
+            (SELECT r.reason FROM refunds r WHERE r.booking_id = b.booking_id
+              ORDER BY r.created_at DESC FETCH FIRST 1 ROW ONLY) AS refund_reason,
             b.attendee_name, b.attendee_email, b.attendee_phone,
             b.subtotal, b.discount, b.total, p.code AS promo_code,
             b.created_at, b.cancelled_at,
@@ -435,10 +589,17 @@ export async function loadBookingView(bookingId: number, replayed = false) {
 
   const tickets = ticketRows.map(serializeTicket)
   let cancelBlockedReason: string | null = null
-  if (b.STATUS !== 'CONFIRMED') {
+  const cutoff = REFUND_CUTOFF_MS[b.REFUND_POLICY ?? '48H']
+  if (b.STATUS === 'REFUNDED') {
+    cancelBlockedReason = 'This booking was refunded by the organizer.'
+  } else if (b.STATUS !== 'CONFIRMED') {
     cancelBlockedReason = 'This booking is already cancelled.'
-  } else if (new Date(b.STARTS_AT).getTime() - Date.now() < CANCEL_CUTOFF_MS) {
-    cancelBlockedReason = 'Bookings can only be cancelled up to 48 hours before the event.'
+  } else if (b.SOURCE === 'COMP') {
+    cancelBlockedReason = 'Guest-list tickets can’t be cancelled here. Contact the organizer.'
+  } else if (cutoff === null) {
+    cancelBlockedReason = 'Tickets for this event are non-refundable.'
+  } else if (new Date(b.STARTS_AT).getTime() - Date.now() < Math.max(cutoff, 1)) {
+    cancelBlockedReason = `${REFUND_LABEL[b.REFUND_POLICY]}, so this booking can no longer be cancelled.`
   } else if (tickets.some((t) => t.status === 'USED')) {
     cancelBlockedReason = 'A ticket from this booking has already been scanned at the gate.'
   }
@@ -485,6 +646,10 @@ export async function loadBookingView(bookingId: number, replayed = false) {
     cancelledAt: toIsoUtc(b.CANCELLED_AT),
     canCancel: cancelBlockedReason === null,
     cancelBlockedReason,
+    refundedAmount: b.REFUNDED_AMOUNT ?? 0,
+    refundPolicy: b.REFUND_POLICY ?? '48H',
+    refundReason: b.REFUND_REASON ?? null,
+    source: b.SOURCE ?? 'ONLINE',
     tickets,
     replayed,
   }
@@ -497,10 +662,12 @@ export async function loadAdminUser(userId: number) {
     EMAIL: string
     ROLE_NAME: Role
     STATUS: 'ACTIVE' | 'DISABLED'
+    ORG_NAME: string | null
     BOOKINGS: number
     EVENTS: number
   }>(
     `SELECT u.user_id, u.full_name, u.email, r.role_name, u.status,
+            (SELECT o.org_name FROM organizers o WHERE o.user_id = u.user_id) AS org_name,
             (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.user_id) AS bookings,
             (SELECT COUNT(*) FROM events e WHERE e.organizer_user_id = u.user_id) AS events
        FROM users u
@@ -514,6 +681,7 @@ export async function loadAdminUser(userId: number) {
     fullName: row.FULL_NAME,
     email: row.EMAIL,
     role: row.ROLE_NAME,
+    orgName: row.ORG_NAME ?? null,
     status: row.STATUS,
     bookings: row.BOOKINGS,
     events: row.EVENTS,

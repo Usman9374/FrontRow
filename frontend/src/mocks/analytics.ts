@@ -27,8 +27,13 @@ export interface SalesBooking {
   tierName: string
   qty: number
   total: number
-  status: 'CONFIRMED' | 'CANCELLED'
+  status: 'CONFIRMED' | 'CANCELLED' | 'REFUNDED'
   checkedIn: number
+  /** The ledger booking behind a real row; synthetic rows have none. */
+  bookingId?: number
+  /** Paisa refunded on this line (partial refunds keep the booking confirmed). */
+  refunded: number
+  source: 'ONLINE' | 'COMP'
   createdAt: number
   /** yyyy-mm-dd, local. */
   day: string
@@ -119,7 +124,7 @@ const cache = new Map<string, SalesBooking[]>()
 
 /** Synthetic bookings for one event: as many tickets as its seat map shows sold. */
 function syntheticBookings(e: DbEvent): SalesBooking[] {
-  const key = `${e.id}:${e.soldPct}:${dayKey(Date.now())}`
+  const key = `${e.id}:${e.soldPct}:${e.status}:${dayKey(Date.now())}`
   const hit = cache.get(key)
   if (hit) return hit
   const layout = venueLayouts[e.venueId]
@@ -173,6 +178,7 @@ function syntheticBookings(e: DbEvent): SalesBooking[] {
       const first = FIRST[Math.floor(rand() * FIRST.length)]
       const last = LAST[Math.floor(rand() * LAST.length)]
       const cancelled = rand() < 0.025
+      const eventCancelled = e.status === 'CANCELLED'
       n++
       out.push({
         ref: `BK-S${e.id}-${String(n).padStart(5, '0')}`,
@@ -184,11 +190,13 @@ function syntheticBookings(e: DbEvent): SalesBooking[] {
         tierName: tier.name,
         qty,
         total: qty * tier.price,
-        status: cancelled ? 'CANCELLED' : 'CONFIRMED',
-        checkedIn: !cancelled && past ? (rand() < 0.93 ? qty : 0) : 0,
+        status: eventCancelled ? 'REFUNDED' : cancelled ? 'CANCELLED' : 'CONFIRMED',
+        checkedIn: !cancelled && !eventCancelled && past ? (rand() < 0.93 ? qty : 0) : 0,
         createdAt,
         day: dayKey(createdAt),
         synthetic: true,
+        refunded: eventCancelled ? qty * tier.price : 0,
+        source: 'ONLINE',
       })
     }
   }
@@ -212,6 +220,7 @@ export function eventBookings(e: DbEvent): SalesBooking[] {
       }
       const tickets = ledger.tickets.filter((t) => t.bookingId === b.id)
       const ratio = b.subtotal > 0 ? b.total / b.subtotal : 1
+      const refundShare = b.total > 0 ? (b.refundedAmount ?? 0) / b.total : 0
       return [...byTier].map(([tierKey, t]) => ({
         ref: b.ref,
         eventId: b.eventId,
@@ -222,6 +231,9 @@ export function eventBookings(e: DbEvent): SalesBooking[] {
         tierName: t.name,
         qty: t.qty,
         total: Math.round(t.total * ratio),
+        refunded: Math.round(t.total * ratio * refundShare),
+        bookingId: b.id,
+        source: b.source ?? 'ONLINE',
         status: b.status,
         checkedIn: tickets.filter((x) => x.item.tierKey === tierKey && x.status === 'USED').length,
         createdAt: b.createdAt,
@@ -254,7 +266,7 @@ export function dailySeries(events: DbEvent[], days: number, endMs = Date.now())
       const row = map.get(b.day)
       if (row) {
         row.tickets += b.qty
-        row.revenue += b.total
+        row.revenue += b.total - b.refunded
       }
     }
   return [...map].map(([day, v]) => ({ day, ...v }))
@@ -270,7 +282,7 @@ function eventDaily(e: DbEvent) {
     if (!confirmed(b)) continue
     const row = map.get(b.day) ?? { tickets: 0, revenue: 0 }
     row.tickets += b.qty
-    row.revenue += b.total
+    row.revenue += b.total - b.refunded
     map.set(b.day, row)
   }
   return [...map].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v }))
@@ -314,7 +326,7 @@ export function eventTotals(e: DbEvent) {
   for (const b of eventBookings(e)) {
     if (!confirmed(b)) continue
     tickets += b.qty
-    revenue += b.total
+    revenue += b.total - b.refunded
     checkedIn += b.checkedIn
   }
   return { tickets, revenue, checkedIn }
@@ -375,7 +387,7 @@ export function tierRank(events: DbEvent[]) {
       if (!confirmed(b)) continue
       const row = map.get(b.tierKey)
       if (row) {
-        row.revenue += b.total
+        row.revenue += b.total - b.refunded
         row.tickets += b.qty
       }
     }

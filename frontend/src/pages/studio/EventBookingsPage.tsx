@@ -20,7 +20,7 @@ import { toast } from '@/components/toasts'
 import { StatusBadge } from '@/features/studio/StatusBadge'
 import { StudioNav } from '@/features/studio/StudioNav'
 import { downloadCsv, toCsv } from '@/lib/csv'
-import { formatDate, formatPrice, formatTime } from '@/lib/format'
+import { formatDate, formatPrice, formatRs, formatTime } from '@/lib/format'
 
 const PAGE = 50
 
@@ -34,7 +34,14 @@ const localStamp = (iso: string) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-export function EventBookingsPage() {
+export function EventBookingsPage({
+  embedded = false,
+  onOpen,
+}: {
+  /** Inside the event hub: no page header, and rows open the booking drawer. */
+  embedded?: boolean
+  onOpen?: (bookingId: number) => void
+} = {}) {
   const id = Number(useParams().id)
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
@@ -139,6 +146,12 @@ export function EventBookingsPage() {
       cell: (r) =>
         r.status === 'CANCELLED' ? (
           <Badge tone="err">Cancelled</Badge>
+        ) : r.status === 'REFUNDED' ? (
+          <Badge tone="err">Refunded</Badge>
+        ) : r.source === 'COMP' ? (
+          <Badge tone="brand">Guest list</Badge>
+        ) : r.refundedAmount ? (
+          <Badge tone="warn">Part refund</Badge>
         ) : r.checkedIn > 0 ? (
           <Badge tone="ok" dot>
             In {r.checkedIn}/{r.qty}
@@ -157,6 +170,28 @@ export function EventBookingsPage() {
         </span>
       ),
     },
+    ...(onOpen
+      ? [
+          {
+            key: 'manage',
+            header: '',
+            align: 'right' as const,
+            cell: (r: AttendeeRow) =>
+              r.id ? (
+                <Button size="sm" variant="outline" onClick={() => onOpen(r.id!)}>
+                  Manage
+                </Button>
+              ) : (
+                <span
+                  className="text-xs text-ink-dim"
+                  title="Sales history imported with the event"
+                >
+                  history
+                </span>
+              ),
+          },
+        ]
+      : []),
   ]
 
   const e = event.data
@@ -170,49 +205,31 @@ export function EventBookingsPage() {
       </Container>
     )
 
-  return (
-    <Container className="pb-16">
-      <PageHeader
-        eyebrow={
-          <Link to="/studio/events" className="hover:underline">
-            ← My events
-          </Link>
-        }
-        title={e ? e.title : <Skeleton className="h-12 w-80" />}
-        body={
-          e
-            ? `${formatDate(e.startsAt)} · ${formatTime(e.startsAt)} · ${e.venueName}, ${e.city}`
-            : undefined
-        }
-        actions={
-          <div className="flex items-center gap-3">
-            {e && <StatusBadge event={e} />}
-            <Button
-              variant="outline"
-              loading={exporting}
-              onClick={() => void exportCsv()}
-              disabled={!list.data?.total}
-            >
-              <Icon name="download" size={16} /> Export CSV
-            </Button>
-          </div>
-        }
-      />
-      <StudioNav />
+  const exportButton = (
+    <Button
+      variant="outline"
+      loading={exporting}
+      onClick={() => void exportCsv()}
+      disabled={!list.data?.total}
+    >
+      <Icon name="download" size={16} /> Export CSV
+    </Button>
+  )
 
+  const body = (
+    <>
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {s ? (
           <>
             <Stat label="Bookings" icon="list" value={s.bookings} />
             <Stat label="Tickets" icon="ticket" value={s.tickets} />
-            <Stat label="Revenue" icon="chart" value={s.revenue} format={formatPrice} />
+            <Stat label="Revenue (net)" icon="chart" value={s.revenue} format={formatRs} />
             <Stat label="Checked in" icon="scan" value={s.checkedIn} />
           </>
         ) : (
           Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[110px]" />)
         )}
       </div>
-
       <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-end">
         <form
           className="w-full md:w-80"
@@ -241,6 +258,7 @@ export function EventBookingsPage() {
             { value: 'all', label: 'Any status' },
             { value: 'CONFIRMED', label: 'Confirmed' },
             { value: 'CANCELLED', label: 'Cancelled' },
+            { value: 'REFUNDED', label: 'Refunded' },
           ]}
         />
         <Select
@@ -299,6 +317,44 @@ export function EventBookingsPage() {
           </Button>
         </nav>
       )}
+    </>
+  )
+
+  if (embedded)
+    return (
+      <div>
+        <div className="mb-4 flex justify-end">{exportButton}</div>
+        {body}
+      </div>
+    )
+
+  return (
+    <Container className="pb-16">
+      <PageHeader
+        eyebrow={
+          <Link to="/studio/events" className="hover:underline">
+            ← My events
+          </Link>
+        }
+        title={e ? e.title : <Skeleton className="h-12 w-80" />}
+        body={
+          e
+            ? `${formatDate(e.startsAt)} · ${formatTime(e.startsAt)} · ${e.venueName}, ${e.city}`
+            : undefined
+        }
+        actions={
+          <div className="flex items-center gap-3">
+            {e && <StatusBadge event={e} />}
+            <Link to={`/studio/events/${id}`} className="text-sm text-brand hover:underline">
+              Manage event
+            </Link>
+            {exportButton}
+          </div>
+        }
+      />
+      <StudioNav />
+
+      {body}
     </Container>
   )
 }

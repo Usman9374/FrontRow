@@ -9,6 +9,7 @@
 
 import { delay, http, HttpResponse } from 'msw'
 import { z } from 'zod'
+import { REFUND_CUTOFF_MS, REFUND_LABEL, type RefundPolicy } from '@/api/schemas'
 import { MAX_PER_ORDER } from '@/features/booking/rules'
 import { db } from '../db'
 import { apiError, iso, latency, signedIn, userFromRequest, type Guard } from '../http'
@@ -102,11 +103,21 @@ export function ticketView(t: TicketRow) {
   }
 }
 
+export function refundPolicyOf(eventId: number): RefundPolicy {
+  return db.events.find((e) => e.id === eventId)?.details?.refundPolicy ?? '48H'
+}
+
 function cancelBlock(b: BookingRow): string | null {
+  if (b.status === 'REFUNDED') return 'This booking was refunded by the organizer.'
   if (b.status !== 'CONFIRMED') return 'This booking is already cancelled.'
+  if (b.source === 'COMP')
+    return 'Guest-list tickets can’t be cancelled here. Contact the organizer.'
+  const policy = refundPolicyOf(b.eventId)
+  const cutoff = REFUND_CUTOFF_MS[policy]
+  if (cutoff === null) return 'Tickets for this event are non-refundable.'
   const start = new Date(eventSummary(b.eventId).startsAt).getTime()
-  if (start - Date.now() < CANCEL_CUTOFF_MS)
-    return 'Bookings can only be cancelled up to 48 hours before the event.'
+  if (start - Date.now() < Math.max(cutoff, 1))
+    return `${REFUND_LABEL[policy]}, so this booking can no longer be cancelled.`
   const tickets = ledger.tickets.filter((t) => t.bookingId === b.id)
   if (tickets.some((t) => t.status === 'USED'))
     return 'A ticket from this booking has already been scanned at the gate.'
@@ -132,9 +143,55 @@ export function bookingView(b: BookingRow, replayed = false) {
     cancelledAt: iso(b.cancelledAt),
     canCancel: block === null,
     cancelBlockedReason: block,
+    refundedAmount: b.refundedAmount ?? 0,
+    refundPolicy: refundPolicyOf(b.eventId),
+    refundReason: [...ledger.refunds].reverse().find((r) => r.bookingId === b.id)?.reason ?? null,
+    source: b.source ?? 'ONLINE',
     tickets: ledger.tickets.filter((t) => t.bookingId === b.id).map(ticketView),
     replayed,
   }
+}
+
+/** Give a booking's seats and standing places back to the map (cancel, refund). */
+export function releaseBookingSeats(b: BookingRow) {
+  const st = seatState(b.eventId)
+  if (!st) return
+  st.version++
+  for (const it of b.items) {
+    if (it.seatId) {
+      setSeat(st, it.seatId, 'available')
+      st.reserved.delete(it.seatId)
+    } else
+      st.standingSold.set(it.zoneId, Math.max(0, (st.standingSold.get(it.zoneId) ?? 0) - it.qty))
+  }
+  syncEvent(st)
+}
+
+/** Tickets of one tier already sold, comped or in an active hold (for tier caps). */
+export function tierUsed(eventId: number, tierKey: string) {
+  const now = Date.now()
+  let n = 0
+  for (const b of ledger.bookings)
+    if (b.eventId === eventId && b.status === 'CONFIRMED')
+      for (const i of b.items) if (i.tierKey === tierKey) n += i.qty
+  for (const h of ledger.holds)
+    if (h.eventId === eventId && h.status === 'ACTIVE' && h.holdUntil > now)
+      for (const i of h.items) if (i.tierKey === tierKey) n += i.qty
+  // The seat map's made-up sales count too, so a capped tier fills up like the map shows.
+  const e = db.events.find((x) => x.id === eventId)
+  const st = seatState(eventId)
+  if (e && st) {
+    let synthetic = 0
+    for (const z of st.layout.zones) {
+      if (z.tier !== tierKey) continue
+      if (z.standing) synthetic += st.standingSold.get(z.id) ?? 0
+      else
+        for (const r of z.rows)
+          for (const s of r.seats) if (st.status.get(s.id) === 'sold') synthetic++
+    }
+    n = Math.max(n, synthetic)
+  }
+  return n
 }
 
 // ── Holds ───────────────────────────────────────────────────────────────────────────
@@ -238,6 +295,7 @@ function applyPromo(
   if (!p) return { ok: false, error: 'That promo code does not exist.' }
   if (p.eventId !== null && p.eventId !== eventId)
     return { ok: false, error: 'That code is not valid for this event.' }
+  if (p.active === false) return { ok: false, error: 'That promo code is paused right now.' }
   if (now < p.validFrom || now > p.validTo)
     return { ok: false, error: 'That promo code has expired.' }
   if (p.usedCount >= p.usageLimit) return { ok: false, error: 'That promo code has been used up.' }
@@ -281,6 +339,12 @@ export const bookingHandlers = [
       return apiError(422, 'SALE_NOT_OPEN', 'Tickets for this event are not on sale yet.')
     if (now > new Date(event.saleEnd).getTime() || new Date(event.startsAt).getTime() < now)
       return apiError(422, 'SALE_CLOSED', 'Sales for this event have closed.')
+    if (event.salesPaused)
+      return apiError(
+        422,
+        'SALES_PAUSED',
+        'The organizer has paused ticket sales for now. Try again later.',
+      )
     const qty = body.seatIds.length + body.standing.reduce((n, s) => n + s.qty, 0)
     if (qty === 0) return apiError(422, 'VALIDATION', 'Pick at least one seat.')
     const maxPerOrder = Math.min(MAX_PER_ORDER, event.maxPerOrder)
@@ -356,6 +420,25 @@ export const bookingHandlers = [
         qty: s.qty,
         unitPrice: t.price,
       })
+    }
+
+    // Tier rules from the organizer: hidden tiers aren't sold here, and caps are honoured.
+    for (const key of new Set(items.map((i) => i.tierKey))) {
+      const tier = tierOf(key)!
+      if (tier.visibility === 'HIDDEN')
+        return apiError(422, 'TIER_HIDDEN', `${tier.name} tickets are not on public sale.`)
+      if (tier.cap) {
+        const want = items.filter((i) => i.tierKey === key).reduce((n, i) => n + i.qty, 0)
+        const used = tierUsed(event.id, key)
+        if (used + want > tier.cap)
+          return apiError(
+            409,
+            'TIER_SOLD_OUT',
+            used >= tier.cap
+              ? `${tier.name} has sold out.`
+              : `Only ${tier.cap - used} ${tier.name} ticket${tier.cap - used === 1 ? '' : 's'} left.`,
+          )
+      }
     }
 
     // All free: take them (no await between the check above and this write).
@@ -620,22 +703,23 @@ export const bookingHandlers = [
     if (!b) return apiError(404, 'NOT_FOUND', 'That booking does not exist.')
     const block = cancelBlock(b)
     if (block) return apiError(b.status === 'CANCELLED' ? 409 : 422, 'CANCEL_NOT_ALLOWED', block)
+    const back = b.total - (b.refundedAmount ?? 0)
     b.status = 'CANCELLED'
     b.cancelledAt = Date.now()
+    b.refundedAmount = b.total
+    if (back > 0)
+      ledger.refunds.push({
+        id: ledger.seq.refund++,
+        bookingId: b.id,
+        eventId: b.eventId,
+        amount: back,
+        reason: 'Cancelled by the customer',
+        byId: g.user.id,
+        byName: g.user.fullName,
+        createdAt: Date.now(),
+      })
     for (const t of ledger.tickets) if (t.bookingId === b.id) t.status = 'CANCELLED'
-    const st = seatState(b.eventId)
-    if (st) {
-      st.version++
-      for (const it of b.items) {
-        if (it.seatId) setSeat(st, it.seatId, 'available')
-        else
-          st.standingSold.set(
-            it.zoneId,
-            Math.max(0, (st.standingSold.get(it.zoneId) ?? 0) - it.qty),
-          )
-      }
-      syncEvent(st)
-    }
+    releaseBookingSeats(b)
     audit({
       actorId: g.user.id,
       actorName: g.user.fullName,

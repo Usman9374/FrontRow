@@ -9,7 +9,7 @@
 
 import type { TierKey } from '@/components/tiers'
 import { db } from './db'
-import { venueLayouts } from './seed'
+import { CANCELLED_EVENT, venueLayouts } from './seed'
 
 export interface HoldItem {
   /** null for standing tickets. */
@@ -51,7 +51,8 @@ export interface BookingRow {
   userId: number
   eventId: number
   holdId: string
-  status: 'CONFIRMED' | 'CANCELLED'
+  /** CANCELLED: the customer cancelled. REFUNDED: the organizer refunded it in full. */
+  status: 'CONFIRMED' | 'CANCELLED' | 'REFUNDED'
   attendee: Attendee
   items: HoldItem[]
   subtotal: number
@@ -60,6 +61,45 @@ export interface BookingRow {
   promoCode: string | null
   createdAt: number
   cancelledAt: number | null
+  /** Paisa given back so far (organizer refunds, a cancelled event, a customer cancel). */
+  refundedAmount?: number
+  /** ONLINE: bought at checkout. COMP: free guest-list tickets from the organizer. */
+  source?: 'ONLINE' | 'COMP'
+  /** Organizer's note (comps: who they are). */
+  note?: string | null
+}
+
+export interface RefundLedgerRow {
+  id: number
+  bookingId: number
+  eventId: number
+  amount: number
+  reason: string
+  byId: number
+  byName: string
+  createdAt: number
+}
+
+export interface AnnouncementRow {
+  id: number
+  eventId: number
+  title: string
+  body: string
+  fromId: number
+  fromName: string
+  sentTo: number
+  createdAt: number
+}
+
+/** Seats the organizer took off sale (press, cameras, sponsors). */
+export interface BlockRow {
+  id: number
+  eventId: number
+  label: string
+  zoneId: string
+  zoneName: string
+  seatIds: string[]
+  createdAt: number
 }
 
 export interface TicketRow {
@@ -87,6 +127,10 @@ export interface PromoRow {
   usedCount: number
   validFrom: number
   validTo: number
+  /** Paused codes are kept but refused at checkout. */
+  active?: boolean
+  /** The organizer who made it; null = a platform-wide code. */
+  createdBy?: number | null
 }
 
 export interface AuditRow {
@@ -123,11 +167,22 @@ interface Ledger {
   promos: PromoRow[]
   audit: AuditRow[]
   reviews: ReviewDoc[]
-  seq: { booking: number; ticket: number; audit: number }
+  refunds: RefundLedgerRow[]
+  announcements: AnnouncementRow[]
+  blocks: BlockRow[]
+  seq: {
+    booking: number
+    ticket: number
+    audit: number
+    refund: number
+    announcement: number
+    block: number
+    promo: number
+  }
 }
 
 const KEY = 'frontrow.mockdb.ledger'
-const VERSION = 2
+const VERSION = 3
 const DAY = 86_400_000
 
 // ── Seed ────────────────────────────────────────────────────────────────────────────
@@ -202,6 +257,30 @@ function seedPromos(): PromoRow[] {
       validFrom: now - 60 * DAY,
       validTo: now + 60 * DAY,
     },
+    // Organizers' own codes, one event each.
+    ...(
+      [
+        [6, 'ATIF500', 110, 'FIXED', 500_00, 300, 64, 7, true],
+        [7, 'DERBY10', 106, 'PERCENT', 10, 500, 133, 16, true],
+        [8, 'THEATRE15', 130, 'PERCENT', 15, 150, 38, 7, true],
+        [9, 'LAUGH25', 136, 'PERCENT', 25, 80, 80, 19, false],
+        [10, 'DEVFEST20', 141, 'PERCENT', 20, 400, 52, 20, true],
+        [11, 'HOOPS300', 108, 'FIXED', 300_00, 200, 21, 15, true],
+        [12, 'CAMPUSPASS', 150, 'PERCENT', 30, 1000, 211, 18, true],
+      ] as const
+    ).map(([id, code, eventId, kind, amount, usageLimit, usedCount, createdBy, active]) => ({
+      id,
+      code,
+      eventId,
+      kind,
+      amount,
+      usageLimit,
+      usedCount,
+      validFrom: now - 40 * DAY,
+      validTo: now + 60 * DAY,
+      active,
+      createdBy,
+    })),
   ]
 }
 
@@ -363,7 +442,10 @@ function seed(): Ledger {
     promos: seedPromos(),
     audit: [],
     reviews: [],
-    seq: { booking: 1, ticket: 1, audit: 1 },
+    refunds: [],
+    announcements: [],
+    blocks: [],
+    seq: { booking: 1, ticket: 1, audit: 1, refund: 1, announcement: 1, block: 1, promo: 100 },
   }
 
   /** One confirmed (or cancelled) booking of `count` seats side by side, with its tickets. */
@@ -372,7 +454,12 @@ function seed(): Ledger {
     eventId: number,
     count: number,
     rowIndex: number,
-    opts: { cancelled?: boolean; daysBefore?: number; promo?: string } = {},
+    opts: {
+      cancelled?: boolean
+      daysBefore?: number
+      promo?: string
+      comp?: { name: string; email: string; note: string }
+    } = {},
   ) => {
     const event = db.events.find((e) => e.id === eventId)
     const u = db.users.find((x) => x.id === userId)
@@ -387,6 +474,7 @@ function seed(): Ledger {
     const offset = (userId * 3) % Math.max(1, row.seats.length - count)
     const seats = row.seats.slice(offset, offset + count)
     const tier = event.tiers.find((t) => t.tierKey === zone.tier) ?? event.tiers[0]
+    const unitPrice = opts.comp ? 0 : tier.price
     const items: HoldItem[] = seats.map((s) => ({
       seatId: s.id,
       seatLabel: s.label,
@@ -396,7 +484,7 @@ function seed(): Ledger {
       tierKey: zone.tier,
       tierName: tier.name,
       qty: 1,
-      unitPrice: tier.price,
+      unitPrice,
     }))
     const start = new Date(event.startsAt).getTime()
     const past = start < Date.now()
@@ -413,7 +501,9 @@ function seed(): Ledger {
       eventId,
       holdId: 'seed',
       status: opts.cancelled ? 'CANCELLED' : 'CONFIRMED',
-      attendee: { fullName: u.fullName, email: u.email, phone: '0300' + (1234567 + userId * 1111) },
+      attendee: opts.comp
+        ? { fullName: opts.comp.name, email: opts.comp.email, phone: '03000000000' }
+        : { fullName: u.fullName, email: u.email, phone: '0300' + (1234567 + userId * 1111) },
       items,
       subtotal,
       discount,
@@ -421,6 +511,9 @@ function seed(): Ledger {
       promoCode: opts.promo ?? null,
       createdAt,
       cancelledAt: opts.cancelled ? createdAt + 2 * DAY : null,
+      refundedAmount: opts.cancelled ? subtotal - discount : 0,
+      source: opts.comp ? 'COMP' : 'ONLINE',
+      note: opts.comp?.note ?? null,
     })
     for (const item of items)
       l.tickets.push({
@@ -431,7 +524,7 @@ function seed(): Ledger {
         userId,
         item,
         status: opts.cancelled ? 'CANCELLED' : past ? 'USED' : 'VALID',
-        holderName: u.fullName,
+        holderName: opts.comp?.name ?? u.fullName,
         issuedAt: createdAt,
         usedAt: past && !opts.cancelled ? start - 40 * 60_000 : null,
       })
@@ -439,7 +532,11 @@ function seed(): Ledger {
       id: l.seq.audit++,
       actorId: userId,
       actorName: u.fullName,
-      action: opts.cancelled ? 'BOOKING_CANCELLED' : 'BOOKING_CONFIRMED',
+      action: opts.comp
+        ? 'COMP_ISSUED'
+        : opts.cancelled
+          ? 'BOOKING_CANCELLED'
+          : 'BOOKING_CONFIRMED',
       entity: 'BOOKING',
       entityId: bookingRef(id),
       clientRequestId: null,
@@ -470,7 +567,162 @@ function seed(): Ledger {
     [14, [111, 120, 129, 147]],
   ]
   others.forEach(([uid, events]) =>
-    events.forEach((eid, i) => book(uid, eid, 1 + ((uid + i) % 3), 6 + i, { daysBefore: 4 + i * 6 })),
+    events.forEach((eid, i) =>
+      book(uid, eid, 1 + ((uid + i) % 3), 6 + i, { daysBefore: 4 + i * 6 }),
+    ),
+  )
+
+  // ── Organizer-side history ──
+  const refund = (bookingId: number, amount: number, reason: string, byId: number, at: number) => {
+    const b = l.bookings.find((x) => x.id === bookingId)
+    const by = db.users.find((u) => u.id === byId)
+    if (!b || !by) return
+    l.refunds.push({
+      id: l.seq.refund++,
+      bookingId,
+      eventId: b.eventId,
+      amount,
+      reason,
+      byId,
+      byName: by.fullName,
+      createdAt: at,
+    })
+    b.refundedAmount = (b.refundedAmount ?? 0) + amount
+    if (b.refundedAmount >= b.total) {
+      b.status = 'REFUNDED'
+      b.cancelledAt = at
+      for (const t of l.tickets) if (t.bookingId === b.id) t.status = 'CANCELLED'
+    }
+    l.audit.push({
+      id: l.seq.audit++,
+      actorId: byId,
+      actorName: by.fullName,
+      action: 'BOOKING_REFUNDED',
+      entity: 'BOOKING',
+      entityId: b.ref,
+      clientRequestId: null,
+      details: `Rs ${Math.round(amount / 100).toLocaleString('en-PK')}: ${reason}`,
+      createdAt: at,
+    })
+  }
+  const lastBooking = (userId: number, eventId: number) =>
+    [...l.bookings].reverse().find((b) => b.userId === userId && b.eventId === eventId)?.id ?? 0
+
+  // A partial refund (a workshop room moved) and a full one (a double purchase).
+  refund(
+    lastBooking(13, 142),
+    500_00,
+    'Workshop room changed: lunch voucher refunded',
+    20,
+    Date.now() - 3 * DAY,
+  )
+  refund(
+    lastBooking(10, 144),
+    l.bookings.find((b) => b.id === lastBooking(10, 144))?.total ?? 0,
+    'Bought twice by mistake',
+    7,
+    Date.now() - 2 * DAY,
+  )
+
+  // The cancelled ballet: every booking refunded in full by the organizer.
+  for (const b of l.bookings.filter(
+    (x) => x.eventId === CANCELLED_EVENT && x.status === 'CONFIRMED',
+  ))
+    refund(
+      b.id,
+      b.total - (b.refundedAmount ?? 0),
+      'Event cancelled by the organizer',
+      17,
+      Date.now() - DAY,
+    )
+
+  // Guest-list tickets.
+  book(2, 101, 4, 1, {
+    daysBefore: 3,
+    comp: { name: 'Sports Desk, Daily Herald', email: 'desk@herald.test', note: 'Press' },
+  })
+  book(2, 110, 2, 0, {
+    daysBefore: 2,
+    comp: { name: 'Indus Telecom guests', email: 'events@indus.test', note: 'Sponsor' },
+  })
+  book(20, 141, 3, 0, {
+    daysBefore: 1,
+    comp: { name: 'Speaker guests', email: 'speakers@devsummit.test', note: 'Speakers' },
+  })
+
+  // Seats taken off sale.
+  const block = (eventId: number, label: string, count: number, zoneIndex: number) => {
+    const event = db.events.find((e) => e.id === eventId)
+    if (!event) return
+    const layout = venueLayouts[event.venueId]
+    const seated = layout.zones.filter((z) => !z.standing && z.rows.length > 3)
+    const zone = seated[zoneIndex % seated.length]
+    if (!zone) return
+    // The back row, so the seed bookings (front rows) never overlap.
+    const seatIds = zone.rows[zone.rows.length - 1].seats.slice(0, count).map((s) => s.id)
+    l.blocks.push({
+      id: l.seq.block++,
+      eventId,
+      label,
+      zoneId: zone.id,
+      zoneName: zone.name,
+      seatIds,
+      createdAt: Date.now() - 5 * DAY,
+    })
+  }
+  block(101, 'Broadcast cameras', 12, 2)
+  block(110, 'Sound desk', 8, 1)
+  block(130, 'Wheelchair companions (held)', 6, 0)
+
+  const announce = (
+    eventId: number,
+    fromId: number,
+    title: string,
+    body: string,
+    daysAgo: number,
+  ) => {
+    const from = db.users.find((u) => u.id === fromId)!
+    const holders = new Set(
+      l.bookings.filter((b) => b.eventId === eventId && b.source !== 'COMP').map((b) => b.userId),
+    )
+    l.announcements.push({
+      id: l.seq.announcement++,
+      eventId,
+      title,
+      body,
+      fromId,
+      fromName: from.fullName,
+      sentTo: holders.size,
+      createdAt: Date.now() - daysAgo * DAY,
+    })
+  }
+  announce(
+    101,
+    2,
+    'Gates open at 5 pm',
+    'Gates 1–8 open at 5 pm sharp. Bag checks take time, so please come early. Sealed water bottles are allowed.',
+    2,
+  )
+  announce(
+    110,
+    2,
+    'Set times are out',
+    'DJ Noor at 8:00, The Rooftop Ensemble at 8:45, headline set at 9:45. Parking fills by 8, so use ride-hail if you can.',
+    1,
+  )
+  announce(
+    CANCELLED_EVENT,
+    17,
+    'Swan Lake is cancelled',
+    'We are very sorry: our lead dancer was injured in rehearsal. Every ticket has been refunded in full to the original payment method. New dates will be announced soon.',
+    1,
+  )
+  announce(
+    141,
+    20,
+    'Bring a laptop',
+    'The afternoon workshops are hands-on. Bring a charged laptop; Wi-Fi details are on your badge.',
+    3,
   )
 
   for (const eventId of [91, 92]) {
@@ -558,5 +810,6 @@ export function ledgerClaims(eventId: number) {
       else standing.set(it.zoneId, (standing.get(it.zoneId) ?? 0) + it.qty)
     }
   }
-  return { held, sold, standing }
+  const blocked = ledger.blocks.filter((b) => b.eventId === eventId).flatMap((b) => b.seatIds)
+  return { held, sold, standing, blocked }
 }

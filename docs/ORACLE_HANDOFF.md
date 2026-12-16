@@ -216,6 +216,20 @@ This is the last line of defence against a double sale, even if all the PL/SQL f
 | trigger | `trg_bookings_au_audit` (AFTER UPDATE OF status) | | Writes `BOOKING_CANCELLED` to `AUDIT_LOG`. |
 | anonymous block | test script | | Calls `sp_book_seats` and handles `NO_DATA_FOUND` and the custom errors (-20001, -20010, -20020). |
 
+**Organizer side** (`03_plsql.sql` §12–16):
+
+| Kind | Name | Called by | What it does |
+|---|---|---|---|
+| procedure | `sp_refund_booking(p_booking_id, p_amount, p_reason, p_actor_id, p_full, p_commit)` | `POST /studio/bookings/:id/refund` | Inserts a `REFUNDS` row and adds to `bookings.refunded_amount`. `p_full = 1` also sets the booking REFUNDED, voids its VALID tickets, frees its seats (new seat version) and gives the promo use back. Refuses more than what's left (-20043) and a full refund once a ticket was scanned (-20044). |
+| procedure | `sp_cancel_event(p_event_id, p_reason, p_actor_id, o_bookings, o_refunded)` | `POST /studio/events/:id/cancel` | Explicit `FOR UPDATE` cursor over every CONFIRMED booking → `sp_refund_booking(..., p_commit => 0)`, ends live holds, sets the event CANCELLED with the reason, posts an announcement to ticket holders, one audit row. All or nothing. |
+| procedure | `sp_issue_comp(p_event_id, p_tier_key, p_qty, p_name, p_email, p_note, p_actor_id, o_booking_id)` | `POST /studio/events/:id/comps` | A `source = 'COMP'` booking of total 0: first free seats of the tier, then standing places; tickets and seat changes like a sale. -20046 when there aren't enough places. |
+| function | `fn_refundable_amount(p_booking_id)` | viva query 16 | What a customer gets back if they cancel now, from the event's `refund_policy` (NONE / 7D / 48H / ALWAYS). |
+| function | `fn_event_payout(p_event_id)` | `v_event_payouts` | Gross online sales − refunds − 2.5 % processing − 5 % platform fee (only when `fee_mode = 'ABSORB'`). |
+
+`sp_hold_seats` also refuses a paused event (`-20040 SALES_PAUSED`), a HIDDEN tier (`-20042`) and a tier past its `qty_cap` (`-20041 TIER_SOLD_OUT`, counting confirmed tickets and live holds). `sp_cancel_booking` now follows the event's refund policy and writes a `REFUNDS` row. `fn_apply_promo` refuses paused codes.
+
+New tables: `EVENT_PERFORMERS`, `EVENT_SESSIONS`, `EVENT_FAQS`, `REFUNDS`, `ANNOUNCEMENTS`, `SEAT_BLOCKS`. New columns: `ORGANIZERS` (type, phone, city, website, bio, owns_venue, logo, payout bank/title/last 4), `VENUES` (owner_user_id, facilities JSON, gates, transport), `EVENTS` (event_type, age_limit, doors_at, refund_policy, fee_mode, early bird, sales_paused, cancel_reason, online_url, details_json), `TICKET_TIERS` (qty_cap, perks, visibility), `BOOKINGS` (status REFUNDED, source, refunded_amount, note), `PROMO_CODES` (active, created_by), `EVENT_SEATS.block_id`. New views: `v_event_payouts`, `v_organizer_summary`.
+
 Map the custom errors to HTTP in one place in your API (for example, a `-20001` → 409 `SEAT_TAKEN` lookup).
 
 ---
@@ -247,7 +261,7 @@ Roles: **C** customer, **O** organizer, **S** staff, **A** admin, **pub** anyone
 | Method | Path | Who | Body → response | Errors |
 |---|---|---|---|---|
 | POST | `/auth/login` | pub | `{ email, password }` → 200 `{ user, token }` | 422 `VALIDATION` (`email`/`password`); 401 `INVALID_CREDENTIALS` field `password`; 403 `ACCOUNT_DISABLED` field `email` (only after the password matches) |
-| POST | `/auth/register` | pub | `{ fullName 2–80, email, password ≥ 8 with a digit }` → **201** `{ user, token }`. Always creates a CUSTOMER. | 422 `VALIDATION` (`fullName`/`email`/`password`); 409 `EMAIL_TAKEN` field `email` (case-insensitive) |
+| POST | `/auth/register` | pub | `{ fullName 2–80, email, password ≥ 8 with a digit, accountType?: 'CUSTOMER' \| 'ORGANIZER', organizer?: { orgName, orgType, phone, city, website, bio, ownsVenue } }` → **201** `{ user, token }`. `accountType: 'ORGANIZER'` creates an ORGANIZER and its `ORGANIZERS` row in one transaction (organizer fields are required only then, errors like `organizer.phone`). `user.orgName` is the brand. | 422 `VALIDATION` (`fullName`/`email`/`password`); 409 `EMAIL_TAKEN` field `email` (case-insensitive) |
 | GET | `/auth/me` | any | → `{ user }` | 401 |
 | POST | `/auth/logout` | any | → `{ ok: true }` (always 200, even without a session) | |
 
@@ -361,6 +375,31 @@ POST/PUT errors, all 422 `VALIDATION` with `field`:
 - `tiers`: a tier in the venue has no price (tiers that aren't in the venue are ignored).
 
 `StudioEvent` = `Event` + `{ description, endsAt, saleStart, saleEnd, maxPerOrder, rejectReason|null, createdAt, organizerId, organizerName, ticketsSold, revenue, checkedIn, venueLocked }`. `venueLocked` is true for PUBLISHED and COMPLETED events.
+
+The create/edit body also carries `details` (event type, age limit, languages, tags, doors, lineup, sessions, refund policy, fee mode, early bird, FAQs, policies, contact, sponsors, gallery, video, livestream, terms), each tier's `cap`, `perks` and `visibility`, and a custom venue's `info` (address, facilities, gates, transport). The schema is `frontend/src/api/organizer.contract.ts`, copied byte for byte to `backend/src/schemas/`. Extra 422s: `tiers.N.cap` above the tier's places; `tiers` when every tier is hidden.
+
+### 7.6b Organizer hub (O and A)
+
+| Method | Path | Body → response |
+|---|---|---|
+| GET / PUT | `/studio/profile` (O) | `OrganizerProfileBody` → `OrganizerProfile` (with the onboarding `steps`) |
+| GET | `/organizers/:id` (pub) | → `OrganizerPublic` (brand, bio, stats, upcoming and past events) |
+| PUT | `/studio/venues/:id` | `{ name, city, info }` → `{ ok }`; owner (or admin) only |
+| GET | `/studio/events/:id/overview` | → `{ event, tiers (sold/comps/blocked/revenue per tier), blocks, zones (free places), payout, promos, announcements }` |
+| GET | `/studio/bookings/:id` | → `ManagedBooking` (items, tickets, refund history) |
+| POST | `/studio/bookings/:id/refund` | `{ amount, reason, full }` → `ManagedBooking` |
+| POST | `/studio/bookings/:id/resend`, `/check-in` | → `{ ok, sentTo }` / `ManagedBooking` |
+| POST | `/studio/events/:id/pause` | `{ paused }` → `StudioEvent` (PUBLISHED only, else 409 `BAD_STATUS`) |
+| POST | `/studio/events/:id/cancel` | `{ reason ≥ 10 }` → `StudioEvent` |
+| POST | `/studio/events/:id/duplicate` | → **201** `StudioEvent` (a DRAFT copy, dates moved on) |
+| POST / PATCH | `/studio/events/:id/promos`, `/studio/promos/:id` | `PromoBody` → **201** `StudioPromo`; `{ active }` → `StudioPromo` (409 `CODE_TAKEN`) |
+| POST | `/studio/events/:id/comps` | `{ name, email, tierKey, qty 1–20, note }` → **201** `ManagedBooking` |
+| POST / DELETE | `/studio/events/:id/blocks`, `/studio/blocks/:id` | `{ label, zoneId, count }` → **201** `{ ok }` |
+| POST | `/studio/events/:id/announcements` | `{ title, body }` → **201** `Announcement` |
+| GET | `/studio/payouts` | → `{ items: Payout[], totals, account }` |
+| GET | `/me/inbox` (any signed-in) | → `{ items: Announcement[] }` for events the user has bookings for |
+
+Bookings now carry `refundedAmount`, `refundPolicy`, `refundReason` and `source`; status can be `REFUNDED`. Attendee rows carry `id`, `refundedAmount` and `source`.
 
 ### 7.7 Gate (S and A)
 
