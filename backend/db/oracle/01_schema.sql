@@ -131,7 +131,7 @@ CREATE TABLE events (
   CONSTRAINT ck_events_sale_before_start CHECK (sale_end <= starts_at),
   CONSTRAINT ck_events_max_order CHECK (max_per_order BETWEEN 1 AND 6),
   CONSTRAINT ck_events_status CHECK (status IN ('DRAFT', 'PENDING', 'PUBLISHED', 'CANCELLED', 'COMPLETED')),
-  CONSTRAINT ck_events_category CHECK (category IN ('cricket', 'football', 'concert', 'theatre', 'festival', 'comedy', 'talk')),
+  CONSTRAINT ck_events_category CHECK (category IN ('cricket', 'football', 'concert', 'theatre', 'festival', 'comedy', 'talk', 'sports', 'nightlife', 'food', 'tech', 'art', 'workshop', 'campus')),
   CONSTRAINT ck_events_hue CHECK (poster_hue BETWEEN 0 AND 359)
 );
 

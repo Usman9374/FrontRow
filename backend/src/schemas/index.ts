@@ -14,6 +14,13 @@ export const Category = z.enum([
   'festival',
   'comedy',
   'talk',
+  'sports',
+  'nightlife',
+  'food',
+  'tech',
+  'art',
+  'workshop',
+  'campus',
 ])
 export type Category = z.infer<typeof Category>
 

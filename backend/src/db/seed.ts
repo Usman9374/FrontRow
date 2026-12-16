@@ -108,6 +108,16 @@ function makeStartDate(daysAhead: number, hour: number): Date {
   return d
 }
 
+/** Event photo per seeded event (files live in frontend/public/images/events). */
+const POSTER_SLUG: Record<number, string> = {
+  101: 'qalandars-kings', 102: 'pak-eng-odi', 103: 'united-zalmi', 104: 't20-final',
+  105: 'lahore-derby', 106: 'atif-aslam', 107: 'coke-studio', 108: 'hasan-raheem',
+  109: 'strings-farewell', 110: 'mughal-e-azam', 111: 'puppet-theatre', 112: 'tamasha',
+  113: 'music-meet', 114: 'margalla-food', 115: 'sufi-night', 116: 'standup-saturday',
+  117: 'funny-exams', 118: 'databases-scale', 119: 'founders-fireside', 120: 'ai-everyone',
+  91: 'multan-quetta', 92: 'winter-jazz', 121: 'improv-night', 122: 'jazz-lawn',
+}
+
 const FIRST_NAMES = [
   'Ali', 'Ayesha', 'Bilal', 'Fatima', 'Hamza', 'Hira', 'Usman', 'Zainab', 'Omar', 'Sana',
   'Fahad', 'Iqra', 'Kamran', 'Mahnoor', 'Saad', 'Noor', 'Asad', 'Amna', 'Danish', 'Rida',
@@ -248,12 +258,27 @@ async function main() {
       [4, 'Hamza Raza', 'admin@frontrow.test', 'ADMIN', 'ACTIVE'],
       [5, 'Disabled Demo', 'disabled@frontrow.test', 'CUSTOMER', 'DISABLED'],
     ]
+    // Easy-to-type demo accounts, password 111111 (demo data only).
+    const easyUsers: [number, string, string, string][] = [
+      [6, 'Muhammad Usman', 'usman@gmail.com', 'CUSTOMER'],
+      [7, 'Zara Hussain', 'organizer@gmail.com', 'ORGANIZER'],
+      [8, 'Ahmed Siddiqui', 'staff@gmail.com', 'STAFF'],
+      [9, 'Fatima Noor', 'admin@gmail.com', 'ADMIN'],
+    ]
 
     for (const [id, fullName, email, role, status] of demoUsers) {
       await conn.execute(
         `INSERT INTO users (user_id, role_id, full_name, email, password_hash, phone, status)
          VALUES (:id, :roleId, :fullName, :email, :hash, '03001234567', :status)`,
         { id, roleId: roleIds[role], fullName, email, hash: passwordHash, status },
+      )
+    }
+    const easyHash = await bcrypt.hash('111111', 10)
+    for (const [id, fullName, email, role] of easyUsers) {
+      await conn.execute(
+        `INSERT INTO users (user_id, role_id, full_name, email, password_hash, phone, status)
+         VALUES (:id, :roleId, :fullName, :email, :hash, '03001234567', 'ACTIVE')`,
+        { id, roleId: roleIds[role], fullName, email, hash: easyHash },
       )
     }
 
@@ -331,10 +356,10 @@ async function main() {
       await conn.execute(
         `INSERT INTO events (
            event_id, organizer_user_id, venue_id, title, subtitle, category, description,
-           starts_at, ends_at, sale_start, sale_end, max_per_order, status, poster_hue, created_at
+           starts_at, ends_at, sale_start, sale_end, max_per_order, status, poster_hue, poster_url, created_at
          ) VALUES (
            :id, 2, :venueId, :title, :subtitle, :category, :descr,
-           :startsAt, :endsAt, :saleStart, :saleEnd, 6, :status, :hue, :createdAt
+           :startsAt, :endsAt, :saleStart, :saleEnd, 6, :status, :hue, :posterUrl, :createdAt
          )`,
         {
           id,
@@ -349,6 +374,7 @@ async function main() {
           saleEnd,
           status: initStatus,
           hue,
+          posterUrl: POSTER_SLUG[id] ? `/images/events/${POSTER_SLUG[id]}.jpg` : null,
           createdAt,
         },
       )
