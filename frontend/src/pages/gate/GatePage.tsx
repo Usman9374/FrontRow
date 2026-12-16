@@ -60,7 +60,7 @@ function EventPicker() {
                 className="group flex w-full items-center gap-4 rounded-[var(--radius-card)] border border-line bg-surface p-3 text-left transition-colors hover:border-ink-dim"
               >
                 <div className="size-20 shrink-0 overflow-hidden rounded-xl">
-                  <Poster hue={e.posterHue} category={e.category} compact />
+                  <Poster hue={e.posterHue} category={e.category} image={e.posterUrl} compact />
                 </div>
                 <div className="min-w-0">
                   <p className="truncate font-semibold group-hover:text-brand">{e.title}</p>

@@ -668,7 +668,7 @@ function EventForm({ event }: { event: StudioEvent | null }) {
           <Section title="Poster">
             <div className="relative aspect-[4/3] overflow-hidden rounded-2xl">
               <Poster hue={hue} category={category} image={posterUrl} />
-              <p className="absolute right-3 bottom-3 left-3 line-clamp-2 text-lg font-bold text-white drop-shadow">
+              <p className="absolute right-3 bottom-3 left-3 line-clamp-2 text-lg font-bold text-[#f4efe6] drop-shadow">
                 {title || 'Your event'}
               </p>
             </div>
@@ -735,7 +735,7 @@ function EventForm({ event }: { event: StudioEvent | null }) {
 
       {/* Portaled: the page transition's transform would otherwise pin it to the page, not the screen. */}
       {createPortal(
-        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t border-line bg-bg/85 backdrop-blur-xl md:bottom-0">
+        <div className="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 border-t border-line bg-bg md:bottom-0">
           <Container className="flex items-center justify-end gap-3 py-3">
             <p className="mr-auto hidden text-sm text-ink-dim sm:block">
               {isDirty ? 'Unsaved changes' : 'All changes saved'}

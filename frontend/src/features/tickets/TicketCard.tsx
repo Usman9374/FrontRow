@@ -6,7 +6,9 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useSyncExternalStore, type PointerEvent } from 'react'
 import type { Ticket } from '@/api/schemas'
 import { TierChip } from '@/components/TierChip'
-import { CATEGORY } from '@/components/categories'
+import { CATEGORY, thumbOf } from '@/components/categories'
+import { Photo } from '@/ui/Photo'
+import { Wordmark } from '@/ui/Brand'
 import { cn } from '@/lib/cn'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
 import { useReducedMotion } from '@/motion/useReducedMotion'
@@ -44,7 +46,6 @@ export function TicketCard({
   const reduced = useReducedMotion()
   const lg = size === 'lg'
   const vip = ticket.tierKey === 'vip'
-  const color = `var(--tier-${ticket.tierKey})`
   const stamp = STATUS_STAMP[ticket.status]
   const e = ticket.event
   const stacked = useNarrow() && lg
@@ -62,7 +63,7 @@ export function TicketCard({
   const shineX = useTransform(sx, (v) => `${v * 100}%`)
   const shineY = useTransform(sy, (v) => `${v * 100}%`)
   const foilBg = useMotionTemplate`${foilPos}% 50%`
-  const shine = useMotionTemplate`radial-gradient(420px circle at ${shineX} ${shineY}, rgb(255 255 255 / 0.16), transparent 45%)`
+  const shine = useMotionTemplate`radial-gradient(420px circle at ${shineX} ${shineY}, rgb(254 252 246 / 0.16), transparent 45%)`
   const canTilt = tilt && !reduced
 
   const onMove = (ev: PointerEvent<HTMLDivElement>) => {
@@ -102,88 +103,102 @@ export function TicketCard({
             : { gridTemplateColumns: `minmax(0,1fr) ${stubW}` }),
         }}
         className={cn(
-          'relative grid overflow-hidden rounded-[22px] border border-line bg-surface shadow-3 [transform-style:preserve-3d]',
+          'relative grid overflow-hidden rounded-[22px] border border-line bg-surface shadow-2 [transform-style:preserve-3d]',
           ticket.status !== 'VALID' && 'saturate-[0.35]',
         )}
       >
-        {/* Main part */}
+        {/* Main part: a boarding pass for the event. */}
         <div className={cn('relative min-w-0', lg ? 'p-6 sm:p-7' : 'p-4')}>
-          <div
-            aria-hidden
-            className="absolute inset-x-0 top-0 h-1.5"
-            style={{ background: color, boxShadow: `0 0 18px ${color}` }}
-          />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -top-24 -left-16 size-64 rounded-full opacity-25 blur-3xl"
-            style={{ background: `oklch(0.7 0.16 ${e.posterHue})` }}
-          />
-          <p className="mono relative text-[10px] tracking-[0.22em] text-ink-dim uppercase">
-            FrontRow · Admit one · {CATEGORY[e.category].label}
-          </p>
-          <h3
-            className={cn(
-              'relative mt-2 leading-[1.02] font-bold text-balance',
-              lg ? 'text-3xl sm:text-4xl' : 'line-clamp-2 text-lg',
-            )}
-          >
-            {e.title}
-          </h3>
-          <p className={cn('mono relative mt-1.5 text-ink-dim', lg ? 'text-sm' : 'text-[11px]')}>
-            {formatDate(e.startsAt)} · {formatTime(e.startsAt)} · {e.venueName}
-          </p>
+          <div className="flex items-center justify-between gap-2 text-[10px] font-medium tracking-[0.12em] text-ink-dim uppercase">
+            <span className="flex items-center gap-1.5">
+              <Wordmark className="h-[11px] text-ink" />
+              <span>Admit one</span>
+            </span>
+            <span className="h-px flex-1 border-t border-dashed border-line-strong" />
+            <span className="flex items-center gap-1.5">
+              {CATEGORY[e.category].label}
+              <span className="size-1.5 rounded-full bg-ink-dim" />
+            </span>
+          </div>
+
+          <div className={cn('flex items-center gap-3', lg ? 'mt-5' : 'mt-3')}>
+            <Photo
+              src={thumbOf(e.posterUrl)}
+              className={cn('shrink-0 rounded-xl', lg ? 'size-16' : 'size-11')}
+            />
+            <div className="min-w-0">
+              <h3
+                className={cn(
+                  'leading-tight font-semibold tracking-tight text-balance',
+                  lg ? 'text-2xl sm:text-3xl' : 'line-clamp-2 text-base',
+                )}
+              >
+                {e.title}
+              </h3>
+              <p className={cn('mt-0.5 truncate text-ink-dim', lg ? 'text-sm' : 'text-[11px]')}>
+                {e.venueName}, {e.city}
+              </p>
+            </div>
+          </div>
 
           <dl
             className={cn(
-              'relative grid grid-cols-3 gap-3',
-              lg ? 'mt-7' : 'mt-3',
-              !lg && 'text-xs',
+              'grid grid-cols-4 gap-2 rounded-2xl bg-mine-soft text-mine',
+              lg ? 'mt-6 p-4' : 'mt-3 p-2.5',
             )}
           >
-            {(ticket.seatLabel
-              ? [
-                  ['Zone', ticket.zoneName],
-                  ['Row', ticket.row],
-                  ['Seat', ticket.seatLabel],
-                ]
-              : [
-                  ['Zone', ticket.zoneName],
-                  ['Entry', 'Standing'],
-                  ['Seat', 'Any spot'],
-                ]
+            {(
+              [
+                [
+                  'Date',
+                  new Date(e.startsAt).toLocaleDateString('en-PK', {
+                    day: 'numeric',
+                    month: 'short',
+                  }),
+                ],
+                [
+                  'Doors',
+                  formatTime(new Date(new Date(e.startsAt).getTime() - 3_600_000).toISOString()),
+                ],
+                ticket.seatLabel ? ['Row', ticket.row] : ['Entry', 'Stand'],
+                ticket.seatLabel ? ['Seat', ticket.seatLabel] : ['Spot', 'Any'],
+              ] as [string, string | null][]
             ).map(([k, v]) => (
               <div key={k} className="min-w-0">
-                <dt className="text-[10px] tracking-wider text-ink-dim uppercase">{k}</dt>
-                <dd
-                  className={cn('mono truncate font-semibold', lg ? 'text-lg' : 'text-sm')}
-                  style={k === 'Seat' ? { color } : undefined}
-                >
+                <dt className="text-[10px] tracking-wide uppercase opacity-70">{k}</dt>
+                <dd className={cn('truncate font-semibold tabular', lg ? 'text-xl' : 'text-sm')}>
                   {v}
                 </dd>
               </div>
             ))}
           </dl>
 
-          <div className={cn('relative flex flex-wrap items-center gap-2', lg ? 'mt-6' : 'mt-3')}>
+          <div className={cn('flex flex-wrap items-center gap-2', lg ? 'mt-5' : 'mt-3')}>
             <TierChip tier={ticket.tierKey} label={ticket.tierName} />
+            <span className={cn('truncate text-ink-dim', lg ? 'text-xs' : 'text-[11px]')}>
+              {ticket.zoneName}
+            </span>
             {lg && (
-              <span className="text-xs text-ink-dim">
-                {ticket.holderName} · <span className="mono">{ticket.bookingRef}</span>
+              <span className="ml-auto text-xs text-ink-dim">
+                {ticket.holderName} · {ticket.bookingRef}
               </span>
             )}
           </div>
+          <span className="sr-only">
+            {formatDate(e.startsAt)} {formatTime(e.startsAt)}
+          </span>
         </div>
 
         {/* Stub */}
         <div
           className={cn(
-            'relative flex flex-col items-center justify-center border-dashed border-line bg-surface-2/60',
+            'relative flex flex-col items-center justify-center border-dashed border-line-strong bg-surface-2',
             stacked ? 'border-t-2' : 'border-l-2',
             lg ? 'gap-3 p-5' : 'gap-2 p-3',
           )}
         >
           <motion.div
-            className="rounded-xl bg-white p-2"
+            className="rounded-xl bg-surface p-2 shadow-1"
             animate={
               shake && !reduced
                 ? { x: [0, -6, 6, -5, 5, -2, 2, 0], rotate: [0, -2, 2, -1, 1, 0] }
@@ -195,13 +210,13 @@ export function TicketCard({
               value={ticket.qrPayload}
               size={lg ? 152 : 84}
               level="M"
-              bgColor="#ffffff"
-              fgColor="#0b0d12"
+              bgColor="#fefcf6"
+              fgColor="#162a2c"
               aria-label={`QR code for ticket ${ticket.code}`}
               role="img"
             />
           </motion.div>
-          <p className={cn('mono font-semibold tracking-wider', lg ? 'text-sm' : 'text-[11px]')}>
+          <p className={cn('font-semibold tracking-wider tabular', lg ? 'text-sm' : 'text-[11px]')}>
             {ticket.code}
           </p>
           {lg && <p className="mono text-xs text-ink-dim">{formatPrice(ticket.price)}</p>}

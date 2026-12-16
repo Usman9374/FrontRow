@@ -199,7 +199,7 @@ export function MobileSelectionBar({
     <AnimatePresence>
       {count > 0 && (
         <motion.div
-          className="glass fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t border-line/70 md:bottom-0 lg:hidden"
+          className="bg-surface fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 border-t border-line/70 md:bottom-0 lg:hidden"
           initial={reduced ? { opacity: 0 } : { y: '100%' }}
           animate={reduced ? { opacity: 1 } : { y: 0 }}
           exit={reduced ? { opacity: 0 } : { y: '100%' }}

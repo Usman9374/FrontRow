@@ -1,276 +1,366 @@
-import { useSession } from '@/features/auth/session'
-import { AnimatePresence, motion } from 'motion/react'
-import { lazy, Suspense, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { motion } from 'motion/react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router'
+import type { Event } from '@/api/schemas'
 import { useEvents } from '@/api/events'
-import { useEventLayout } from '@/api/venues'
 import { Button } from '@/components/Button'
-import { CATEGORY } from '@/components/categories'
-import { EventCard, EventCardSkeleton } from '@/components/EventCard'
+import { CATEGORY, CATEGORY_ORDER, photo, thumb } from '@/components/categories'
+import {
+  EventCard,
+  EventCardSkeleton,
+  EventRowSkeleton,
+  availability,
+} from '@/components/EventCard'
 import { Icon } from '@/components/Icon'
 import { Container } from '@/components/PageHeader'
 import { ErrorState } from '@/components/States'
-import { TierChip } from '@/components/TierChip'
-import { TIER_ORDER } from '@/components/tiers'
-import { CountUp, Reveal, Stagger, StaggerItem } from '@/motion/primitives'
-import { dur, ease } from '@/motion/tokens'
-import { useReducedMotion } from '@/motion/useReducedMotion'
-import { useCan3D } from '@/features/venue/three/canUse3D'
+import { useSession } from '@/features/auth/session'
+import { formatDate, formatPrice, formatTime } from '@/lib/format'
 import { useSmoothScroll } from '@/lib/useSmoothScroll'
-
-const Venue3D = lazy(() => import('@/features/venue/three/Venue3D'))
-
-/** 2D hero art: stadium rings that light up. Shown while 3D loads, or when 3D is off. */
-function HeroRings() {
-  const reduced = useReducedMotion()
-  const rings = [
-    { rx: 300, ry: 120, color: 'var(--tier-general)' },
-    { rx: 240, ry: 96, color: 'var(--tier-standard)' },
-    { rx: 185, ry: 74, color: 'var(--tier-enclosure)' },
-    { rx: 135, ry: 54, color: 'var(--tier-premium)' },
-    { rx: 92, ry: 37, color: 'var(--tier-vip)' },
-  ]
-  return (
-    <svg viewBox="0 0 640 300" className="w-full" aria-hidden>
-      <defs>
-        <radialGradient id="pitch" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="var(--ok)" stopOpacity="0.5" />
-          <stop offset="100%" stopColor="var(--ok)" stopOpacity="0.08" />
-        </radialGradient>
-      </defs>
-      {rings.map((r, i) => (
-        <motion.ellipse
-          key={i}
-          cx="320"
-          cy="160"
-          rx={r.rx}
-          ry={r.ry}
-          fill="none"
-          stroke={r.color}
-          strokeWidth="9"
-          strokeDasharray="3 5"
-          initial={{ opacity: 0, pathLength: reduced ? 1 : 0 }}
-          animate={{ opacity: 0.85, pathLength: 1 }}
-          transition={{
-            duration: reduced ? dur.base : 1.4,
-            delay: reduced ? 0 : 0.15 + i * 0.12,
-            ease: ease.inOut,
-          }}
-          style={{ filter: `drop-shadow(0 0 8px ${r.color})` }}
-        />
-      ))}
-      <ellipse cx="320" cy="160" rx="55" ry="22" fill="url(#pitch)" />
-      <rect x="314" y="150" width="12" height="20" rx="2" fill="var(--ink)" opacity="0.4" />
-      {[60, 580].map((x, i) => (
-        <motion.g
-          key={x}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: reduced ? 0 : 1.2 + i * 0.25, duration: dur.slow }}
-        >
-          <line x1={x} y1="40" x2={x} y2="140" stroke="var(--line)" strokeWidth="3" />
-          <circle
-            cx={x}
-            cy="36"
-            r="9"
-            fill="var(--ink)"
-            style={{ filter: 'drop-shadow(0 0 18px var(--ink))' }}
-          />
-        </motion.g>
-      ))}
-    </svg>
-  )
-}
-
-/** The 3D stadium at dusk, slowly turning; floodlights flicker on, brighter as you scroll. */
-function HeroStadium() {
-  const can3D = useCan3D()
-  const cricket = useEvents({ category: 'cricket', pageSize: 1 })
-  const layout = useEventLayout(can3D ? cricket.data?.items[0]?.id : undefined)
-  const [ready, setReady] = useState(false)
-  return (
-    <div className="relative aspect-[5/4] w-full">
-      <AnimatePresence>
-        {!ready && (
-          <motion.div
-            key="rings"
-            className="absolute inset-0 grid place-items-center"
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: dur.slow }}
-          >
-            <HeroRings />
-          </motion.div>
-        )}
-      </AnimatePresence>
-      {can3D && layout.data && (
-        <Suspense fallback={null}>
-          <motion.div
-            className="absolute inset-0 [mask-image:radial-gradient(closest-side,black_72%,transparent)]"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: ready ? 1 : 0 }}
-            transition={{ duration: dur.epic, ease: ease.out }}
-          >
-            <Venue3D
-              mode="hero"
-              layout={layout.data}
-              className="h-full w-full"
-              onReady={() => setReady(true)}
-            />
-          </motion.div>
-        </Suspense>
-      )}
-    </div>
-  )
-}
+import { Reveal, Stagger, StaggerItem } from '@/motion/primitives'
+import { springSoft } from '@/motion/tokens'
+import { useReducedMotion } from '@/motion/useReducedMotion'
+import { SectionHead } from '@/ui/Bubble'
+import { DateStrip } from '@/ui/DateStrip'
+import { Photo } from '@/ui/Photo'
+import { HALFTONE, Wordmark } from '@/ui/Brand'
 
 const USE_MOCKS = import.meta.env.VITE_USE_MOCKS !== 'false'
 
-export function LandingPage() {
-  useSmoothScroll()
-  const navigate = useNavigate()
-  const featured = useEvents({ sort: 'popular', pageSize: 6 })
-  const signedIn = useSession((s) => !!s.user)
-  const eventCount = featured.data?.total
-  const biggest = Math.max(0, ...(featured.data?.items.map((e) => e.capacity) ?? []))
+const dayKey = (iso: string) => {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
+/** Hero: headline and search on the left, a mosaic of real event photos on the right. */
+function Hero({ events, total }: { events: Event[]; total?: number }) {
+  const navigate = useNavigate()
+  const signedIn = useSession((s) => !!s.user)
+  const [q, setQ] = useState('')
+  const lead = events.find((e) => e.category === 'concert') ?? events[0]
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    navigate(q.trim() ? `/events?q=${encodeURIComponent(q.trim())}` : '/events')
+  }
   return (
-    <>
-      <section className="relative overflow-hidden">
-        <Container className="grid items-center gap-10 pt-14 pb-16 lg:grid-cols-[1.05fr_1fr] lg:pt-24">
+    <Container>
+      <section className="grid gap-4 lg:grid-cols-[1fr_1.08fr]">
+        <div className="flex flex-col justify-between rounded-[var(--radius-panel)] border border-line bg-surface p-6 shadow-1 sm:p-9">
           <div>
             <Reveal>
-              <p className="mono mb-5 inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink-dim">
-                <span className="size-1.5 animate-pulse rounded-full bg-ok" /> Live seat maps
-                {eventCount ? ` for ${eventCount} events` : ''}
+              <p className="eyebrow flex items-center gap-2">
+                <span className="size-1.5 rounded-full bg-ok" />
+                {total ? `${total} events on sale` : 'On sale now'}
               </p>
             </Reveal>
             <Reveal delay={0.05}>
-              <h1 className="text-[clamp(3rem,8vw,6rem)] leading-[0.92] font-bold">
-                Pick your <span className="text-brand">exact</span> seat.
+              <h1 className="display mt-5 text-[clamp(3.2rem,7.2vw,6.2rem)]">
+                Your next night out,
+                <br />
+                <em className="text-brand">front row.</em>
               </h1>
             </Reveal>
-            <Reveal delay={0.12}>
-              <p className="mt-6 max-w-lg text-lg text-ink-dim text-balance">
-                Cricket stadiums, concert arenas, theatres and open grounds. See the view, hold it
-                for ten minutes, and walk in with a QR ticket.
-              </p>
-            </Reveal>
-            <Reveal delay={0.18} className="mt-8 flex flex-wrap gap-3">
-              <Button size="lg" onClick={() => navigate('/events')}>
-                Find an event <Icon name="arrow" size={18} />
-              </Button>
-              {!signedIn && (
-                <Button size="lg" variant="outline" onClick={() => navigate('/login')}>
-                  {USE_MOCKS ? 'Try a demo account' : 'Sign in'}
-                </Button>
-              )}
-            </Reveal>
-            <Reveal delay={0.24} className="mt-10 grid max-w-md grid-cols-3 gap-6">
-              {[
-                { n: biggest, label: 'seats in one venue' },
-                { n: 5, label: 'venue types' },
-                { n: 0, label: 'double bookings' },
-              ].map((s) => (
-                <div key={s.label}>
-                  <p className="mono text-2xl font-semibold">
-                    <CountUp value={s.n} />
-                  </p>
-                  <p className="mt-1 text-xs text-ink-dim">{s.label}</p>
-                </div>
-              ))}
+            <Reveal delay={0.1}>
+              <p className="mt-4 text-[17px] text-ink-dim">Pick your seat. Get your QR. Go.</p>
             </Reveal>
           </div>
-          <Reveal delay={0.1} y={30} className="relative">
-            <div className="absolute inset-0 -z-10 rounded-full bg-[radial-gradient(closest-side,var(--brand-glow),transparent)] blur-2xl" />
-            <HeroStadium />
-            <div className="mt-2 flex flex-wrap justify-center gap-2">
-              {TIER_ORDER.map((t) => (
-                <TierChip key={t} tier={t} />
+          <Reveal delay={0.15} className="mt-8">
+            <form
+              onSubmit={submit}
+              className="flex h-14 items-center gap-2 rounded-full border border-line bg-bg p-1.5 pl-5 focus-within:border-line-strong"
+            >
+              <Icon name="search" size={18} className="shrink-0 text-ink-dim" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search artists, teams, venues…"
+                aria-label="Search events"
+                className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-faint"
+              />
+              <Button type="submit" className="h-11 px-5">
+                Search
+              </Button>
+            </form>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {(['concert', 'cricket', 'nightlife', 'theatre', 'food'] as const).map((c) => (
+                <Link
+                  key={c}
+                  to={`/events?category=${c}`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-[13px] text-ink-dim transition-colors hover:border-line-strong hover:text-ink"
+                >
+                  <Icon name={CATEGORY[c].icon} size={14} />
+                  {CATEGORY[c].label}
+                </Link>
               ))}
+              {!signedIn && USE_MOCKS && (
+                <Link
+                  to="/login"
+                  className="ml-auto text-[13px] font-medium text-brand underline-offset-4 hover:underline"
+                >
+                  Try a demo account →
+                </Link>
+              )}
             </div>
           </Reveal>
-        </Container>
-      </section>
+        </div>
 
-      <Container>
-        <Reveal className="mb-6 flex items-end justify-between">
-          <div>
-            <p className="mono mb-2 text-xs tracking-[0.2em] text-brand uppercase">Featured</p>
-            <h2 className="text-3xl font-bold sm:text-4xl">Selling fastest</h2>
-          </div>
-          <Button variant="ghost" onClick={() => navigate('/events')}>
-            See all <Icon name="arrow" size={16} />
-          </Button>
-        </Reveal>
-
-        {featured.isError ? (
-          <ErrorState
-            body={(featured.error as Error).message}
-            action={<Button onClick={() => featured.refetch()}>Retry</Button>}
-          />
-        ) : (
-          <Stagger className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {featured.isPending
-              ? Array.from({ length: 6 }, (_, i) => <EventCardSkeleton key={i} />)
-              : featured.data.items.map((e, i) => (
-                  <StaggerItem key={e.id} index={i}>
-                    <EventCard event={e} />
-                  </StaggerItem>
-                ))}
-          </Stagger>
-        )}
-
-        <Reveal className="mt-20">
-          <h2 className="text-3xl font-bold sm:text-4xl">Browse by category</h2>
-        </Reveal>
-        <Stagger className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-          {Object.entries(CATEGORY).map(([key, c], i) => (
-            <StaggerItem key={key} index={i}>
-              <button
-                onClick={() => navigate(`/events?category=${key}`)}
-                className="flex w-full flex-col items-start gap-6 rounded-2xl border border-line bg-surface p-4 text-left transition-colors hover:border-brand/50 hover:bg-surface-2"
-              >
-                <Icon name={c.icon} size={22} className="text-brand" />
-                <span className="font-medium">{c.label}</span>
-              </button>
-            </StaggerItem>
-          ))}
-        </Stagger>
-
-        <Reveal className="mt-20">
-          <h2 className="text-3xl font-bold sm:text-4xl">How it works</h2>
-        </Reveal>
-        <Stagger className="mt-6 grid gap-5 md:grid-cols-3">
-          {[
-            {
-              icon: 'stadium',
-              title: 'Pick on the map',
-              body: 'Zoom into any stand and choose seats side by side. No orphan seats left behind.',
-            },
-            {
-              icon: 'lock',
-              title: 'Held for 10 minutes',
-              body: 'Your seats are locked while you pay. Retrying is safe: you are never charged twice.',
-            },
-            {
-              icon: 'ticket',
-              title: 'QR at the gate',
-              body: 'Your ticket lives in your wallet. Staff scan it once, and it is yours.',
-            },
-          ].map((s, i) => (
-            <StaggerItem key={s.title} index={i}>
-              <div className="h-full rounded-[var(--radius-card)] border border-line bg-surface p-6">
-                <div className="flex items-center justify-between">
-                  <Icon name={s.icon as 'stadium'} size={26} className="text-brand" />
-                  <span className="mono text-sm text-ink-dim">0{i + 1}</span>
+        <Reveal delay={0.08} y={20}>
+          <div className="grid h-full min-h-[420px] grid-cols-[1.25fr_1fr] grid-rows-2 gap-4 max-sm:min-h-[340px]">
+            <Link
+              to={lead ? `/events/${lead.id}` : '/events'}
+              className="group relative row-span-2 overflow-hidden rounded-[var(--radius-panel)] shadow-2"
+            >
+              <Photo
+                src={lead?.posterUrl ?? photo('hero-concert')}
+                className="absolute inset-0"
+                imgClassName="transition-transform duration-[1200ms] ease-[var(--ease-out)] group-hover:scale-105"
+                eager
+              />
+              <div className="absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.72),transparent_55%)]" />
+              {lead && (
+                <div className="absolute inset-x-0 bottom-0 p-5 text-[#f4efe6]">
+                  <p className="text-xs font-medium tracking-wide uppercase opacity-80">
+                    {formatDate(lead.startsAt)} · {lead.venueName}
+                  </p>
+                  <p className="mt-1 text-2xl leading-tight font-semibold tracking-tight">
+                    {lead.title}
+                  </p>
+                  <span className="mt-3 inline-flex h-9 items-center gap-2 rounded-full bg-surface px-4 text-sm font-medium text-ink">
+                    Get tickets · {formatPrice(lead.priceFrom)}
+                    <Icon name="arrow" size={15} />
+                  </span>
                 </div>
-                <h3 className="mt-8 text-xl font-semibold">{s.title}</h3>
-                <p className="mt-2 text-sm text-ink-dim">{s.body}</p>
+              )}
+            </Link>
+            <div className="relative overflow-hidden rounded-[var(--radius-panel)] bg-[#0a0a0a] shadow-1">
+              <img src={HALFTONE} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(closest-side,rgb(10_10_10/0.85),transparent)] p-6 text-[#f4efe6]">
+                <Wordmark className="h-auto w-[78%]" />
               </div>
+            </div>
+            <div className="relative overflow-hidden rounded-[var(--radius-panel)] shadow-1">
+              <Photo src={photo('hero-cheer')} className="absolute inset-0" eager />
+              <div className="absolute inset-x-3 bottom-3 flex items-center gap-2.5 rounded-2xl bg-surface p-2.5 shadow-2">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-mine-soft text-mine">
+                  <Icon name="lock" size={17} />
+                </span>
+                <div className="min-w-0 text-ink">
+                  <p className="truncate text-[13px] font-semibold">Seats held for 10:00</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Reveal>
+      </section>
+    </Container>
+  )
+}
+
+/** "This week": the day pills, then that day's events as date-first rows. */
+function ThisWeek({ events, loading }: { events: Event[]; loading: boolean }) {
+  const first = useMemo(() => (events[0] ? dayKey(events[0].startsAt) : null), [events])
+  const [day, setDay] = useState<string | null>(null)
+  const active = day ?? first
+  const dates = useMemo(() => events.map((e) => e.startsAt), [events])
+  // That day first, then whatever comes next, so the panel is never half empty.
+  const list = events.filter((e) => !active || dayKey(e.startsAt) >= active).slice(0, 6)
+  return (
+    <section className="rounded-[var(--radius-panel)] border border-line bg-surface p-5 shadow-1 sm:p-7">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold sm:text-[28px]">This week</h2>
+        </div>
+        <Link
+          to={active ? `/events?from=${active}&to=${active}` : '/events'}
+          className="text-sm font-medium text-brand hover:underline"
+        >
+          All →
+        </Link>
+      </div>
+      <DateStrip selected={active} onSelect={(k) => setDay(k)} dates={dates} />
+      <div className="mt-4 grid gap-2.5 xl:grid-cols-2">
+        {loading
+          ? Array.from({ length: 4 }, (_, i) => <EventRowSkeleton key={i} />)
+          : list.map((e) => <EventCard key={e.id} event={e} variant="row" />)}
+        {!loading && list.length === 0 && (
+          <p className="col-span-full rounded-2xl bg-surface-2 p-6 text-center text-sm text-ink-dim">
+            Nothing on.
+          </p>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** Featured events sitting on a shelf (from the bookshelf reference). */
+function Shelf({ events }: { events: Event[] }) {
+  const reduced = useReducedMotion()
+  if (!events.length) return null
+  return (
+    <section>
+      <SectionHead
+        title="Featured"
+        action={
+          <Link
+            to="/events?sort=popular"
+            className="text-sm font-medium text-brand hover:underline"
+          >
+            All →
+          </Link>
+        }
+      />
+      <div className="relative">
+        <div className="no-scrollbar -mx-4 flex snap-x gap-5 overflow-x-auto px-4 pt-2 pb-0 sm:mx-0 sm:px-1">
+          {events.map((e) => {
+            const s = availability(e)
+            return (
+              <motion.div
+                key={e.id}
+                whileHover={reduced ? undefined : { y: -8, rotate: -0.6 }}
+                transition={springSoft}
+                className="w-[230px] shrink-0 snap-start sm:w-[250px]"
+              >
+                <Link to={`/events/${e.id}`} className="group block">
+                  <div className="relative aspect-[3/4] overflow-hidden rounded-[18px] shadow-[0_22px_30px_-18px_rgb(0_0_0/0.45)]">
+                    <Photo src={e.posterUrl} className="absolute inset-0" />
+                    <div className="absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.75),transparent_50%)]" />
+                    {s && (
+                      <span className="absolute top-3 left-3 rounded-full bg-surface px-2.5 py-1 text-[11px] font-semibold text-brand">
+                        {s.label}
+                      </span>
+                    )}
+                    <div className="absolute inset-x-0 bottom-0 p-4 text-[#f4efe6]">
+                      <p className="text-[11px] font-medium tracking-wide uppercase opacity-80">
+                        {formatDate(e.startsAt)} · {formatTime(e.startsAt)}
+                      </p>
+                      <p className="mt-1 line-clamp-2 text-lg leading-tight font-semibold tracking-tight">
+                        {e.title}
+                      </p>
+                    </div>
+                  </div>
+                </Link>
+              </motion.div>
+            )
+          })}
+        </div>
+        {/* The shelf ledge the posters stand on. */}
+        <div className="relative z-[-1] -mt-3 h-6 rounded-b-xl border border-t-0 border-line bg-surface shadow-2" />
+      </div>
+    </section>
+  )
+}
+
+/** Category folders (from the folder reference): a pastel folder with photos tucked in. */
+function Folders({ counts }: { counts: Record<string, number> }) {
+  const navigate = useNavigate()
+  const reduced = useReducedMotion()
+  return (
+    <section>
+      <SectionHead title="Browse" />
+      <Stagger className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-7">
+        {CATEGORY_ORDER.map((key, i) => {
+          const c = CATEGORY[key]
+          return (
+            <StaggerItem key={key} index={i}>
+              <motion.button
+                onClick={() => navigate(`/events?category=${key}`)}
+                whileHover={reduced ? undefined : 'open'}
+                className="group block w-full text-left"
+              >
+                <div className="relative h-36">
+                  {/* Folder back with its tab. */}
+                  <div
+                    className="absolute inset-x-0 top-3 bottom-0 rounded-2xl"
+                    style={{ background: c.tab, filter: 'brightness(0.93)' }}
+                  />
+                  <div
+                    className="absolute top-0 left-0 h-6 w-16 rounded-t-xl"
+                    style={{ background: c.tab, filter: 'brightness(0.93)' }}
+                  />
+                  {/* The photo tucked inside. */}
+                  <motion.div
+                    variants={{ open: { y: -14, rotate: -4 } }}
+                    transition={springSoft}
+                    className="absolute inset-x-4 top-5 h-24 overflow-hidden rounded-lg border-[3px] border-surface shadow-2"
+                    style={{ rotate: i % 2 ? 3 : -2 }}
+                  >
+                    <Photo src={thumb(c.cover)} className="absolute inset-0" />
+                  </motion.div>
+                  {/* Folder front. */}
+                  <div
+                    className="absolute inset-x-0 bottom-0 flex h-[62%] items-end justify-between rounded-2xl p-3 shadow-[0_-1px_0_rgb(255_255_255/0.5)_inset]"
+                    style={{ background: c.tab }}
+                  >
+                    <Icon name={c.icon} size={18} className="text-ink/70" />
+                    <span className="mono text-[11px] text-ink/60">{counts[key] ?? 0}</span>
+                  </div>
+                </div>
+                <p className="display mt-2 text-center text-xl">{c.label}</p>
+              </motion.button>
             </StaggerItem>
-          ))}
-        </Stagger>
+          )
+        })}
+      </Stagger>
+    </section>
+  )
+}
+
+export function LandingPage() {
+  useSmoothScroll()
+  const all = useEvents({ sort: 'date', pageSize: 50 })
+  const popular = useEvents({ sort: 'popular', pageSize: 8 })
+  const events = useMemo(() => all.data?.items ?? [], [all.data])
+  const featured = useMemo(() => events.filter((e) => e.featured), [events])
+  const fortnight = useMemo(() => {
+    const end = Date.now() + 14 * 86_400_000
+    return events.filter((e) => new Date(e.startsAt).getTime() < end)
+  }, [events])
+  const counts = useMemo(
+    () =>
+      events.reduce<Record<string, number>>(
+        (m, e) => ((m[e.category] = (m[e.category] ?? 0) + 1), m),
+        {},
+      ),
+    [events],
+  )
+
+  return (
+    <div className="space-y-14 pt-2 sm:space-y-16">
+      <Hero events={featured.length ? featured : events} total={all.data?.total} />
+      <Container className="space-y-14 sm:space-y-16">
+        <ThisWeek events={fortnight} loading={all.isPending} />
+        <Shelf events={featured} />
+        <Folders counts={counts} />
+        <section>
+          <SectionHead
+            title="Selling fast"
+            action={
+              <Link
+                to="/events?sort=popular"
+                className="text-sm font-medium text-brand hover:underline"
+              >
+                All →
+              </Link>
+            }
+          />
+          {popular.isError ? (
+            <ErrorState
+              body={(popular.error as Error).message}
+              action={<Button onClick={() => popular.refetch()}>Retry</Button>}
+            />
+          ) : (
+            <Stagger className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {popular.isPending
+                ? Array.from({ length: 8 }, (_, i) => <EventCardSkeleton key={i} />)
+                : popular.data.items.map((e, i) => (
+                    <StaggerItem key={e.id} index={i}>
+                      <EventCard event={e} />
+                    </StaggerItem>
+                  ))}
+            </Stagger>
+          )}
+        </section>
       </Container>
-    </>
+    </div>
   )
 }

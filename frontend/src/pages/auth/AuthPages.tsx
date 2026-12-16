@@ -11,9 +11,12 @@ import { Icon } from '@/components/Icon'
 import { Input } from '@/components/Input'
 import { toast } from '@/components/toasts'
 import { ROLE_HOME, ROLE_LABEL, useSession } from '@/features/auth/session'
-import { DEMO_PASSWORD } from '@/mocks/demo'
+import { DEMO_PASSWORD, EASY_PASSWORD } from '@/mocks/demo'
+import { photo } from '@/components/categories'
+import { Photo } from '@/ui/Photo'
 import { Reveal, Stagger, StaggerItem } from '@/motion/primitives'
 import { Logo } from '@/app/RootLayout'
+import { Wordmark } from '@/ui/Brand'
 
 const USE_MOCKS = import.meta.env.VITE_USE_MOCKS !== 'false'
 
@@ -75,22 +78,20 @@ function AuthShell({
   const present = useIsPresent()
   if (user && onAuthPage && present) return <Navigate to={nextPath(user.role)} replace />
   return (
-    <div className="mx-auto grid min-h-[calc(100dvh-4rem)] max-w-6xl items-center gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_440px]">
-      <Reveal className="hidden lg:block">
-        <p className="mono mb-4 text-xs tracking-[0.2em] text-brand uppercase">FrontRow</p>
-        <h1 className="text-6xl leading-[0.95] font-bold text-balance">
-          The best seat in the house is <span className="text-brand">one click</span> away.
-        </h1>
-        <p className="mt-6 max-w-md text-ink-dim">
-          Customers book, organizers run events, staff scan at the gate and admins keep an eye on
-          everything. One account, the right tools for your role.
-        </p>
-        {aside}
+    <div className="mx-auto grid max-w-7xl gap-4 px-4 pb-6 sm:px-6 lg:min-h-[calc(100dvh-6rem)] lg:grid-cols-[1fr_480px]">
+      <Reveal className="relative hidden overflow-hidden rounded-[var(--radius-panel)] shadow-2 lg:block">
+        <Photo src={photo('hero-crowd')} className="absolute inset-0" eager />
+        <div className="absolute inset-0 bg-[linear-gradient(to_top,rgb(22_42_44/0.9),rgb(22_42_44/0.2)_60%,transparent)]" />
+        <div className="absolute inset-x-0 bottom-0 p-10 text-[#f4efe6]">
+          <Wordmark className="mb-6 h-9" />
+          <h1 className="display max-w-lg text-6xl text-balance">Best seat in the house.</h1>
+          {aside}
+        </div>
       </Reveal>
       <Reveal
         delay={0.05}
         y={24}
-        className="rounded-[var(--radius-card)] border border-line bg-surface p-6 shadow-3 sm:p-8"
+        className="self-start rounded-[var(--radius-panel)] border border-line bg-surface p-6 shadow-2 sm:p-8"
       >
         <Logo className="mb-8 lg:hidden" />
         <h2 className="text-3xl font-bold">{title}</h2>
@@ -121,16 +122,33 @@ function PasswordInput(props: React.ComponentProps<typeof Input>) {
   )
 }
 
-const DEMO: { role: Role; email: string; icon: 'ticket' | 'chart' | 'scan' | 'shield' }[] = [
-  { role: 'CUSTOMER', email: 'customer@frontrow.test', icon: 'ticket' },
-  { role: 'ORGANIZER', email: 'organizer@frontrow.test', icon: 'chart' },
-  { role: 'STAFF', email: 'staff@frontrow.test', icon: 'scan' },
-  { role: 'ADMIN', email: 'admin@frontrow.test', icon: 'shield' },
+const DEMO: { role: Role; name: string; email: string; password: string }[] = [
+  { role: 'CUSTOMER', name: 'Muhammad Usman', email: 'usman@gmail.com', password: EASY_PASSWORD },
+  {
+    role: 'ORGANIZER',
+    name: 'Zara Hussain',
+    email: 'organizer@gmail.com',
+    password: EASY_PASSWORD,
+  },
+  { role: 'STAFF', name: 'Ahmed Siddiqui', email: 'staff@gmail.com', password: EASY_PASSWORD },
+  { role: 'ADMIN', name: 'Fatima Noor', email: 'admin@gmail.com', password: EASY_PASSWORD },
+  {
+    role: 'CUSTOMER',
+    name: 'Ayesha Khan',
+    email: 'customer@frontrow.test',
+    password: DEMO_PASSWORD,
+  },
+  {
+    role: 'ORGANIZER',
+    name: 'Bilal Ahmed',
+    email: 'organizer@frontrow.test',
+    password: DEMO_PASSWORD,
+  },
 ]
 
 export function LoginPage() {
   const after = useAfterAuth()
-  const [demoLoading, setDemoLoading] = useState<Role | null>(null)
+  const [demoLoading, setDemoLoading] = useState<string | null>(null)
   const {
     register,
     handleSubmit,
@@ -151,11 +169,11 @@ export function LoginPage() {
     }
   }
 
-  const demo = async (role: Role, email: string) => {
+  const demo = async (email: string, password: string) => {
     setValue('email', email)
-    setValue('password', DEMO_PASSWORD)
-    setDemoLoading(role)
-    await submit({ email, password: DEMO_PASSWORD })
+    setValue('password', password)
+    setDemoLoading(email)
+    await submit({ email, password })
     setDemoLoading(null)
   }
 
@@ -204,28 +222,37 @@ export function LoginPage() {
             Demo accounts
             <span className="h-px flex-1 bg-line" />
           </div>
-          <Stagger className="mt-4 grid grid-cols-2 gap-2">
+          <Stagger className="mt-4 grid gap-1.5">
             {DEMO.map((d, i) => (
-              <StaggerItem key={d.role} index={i}>
+              <StaggerItem key={d.email} index={i}>
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.97 }}
+                  whileTap={{ scale: 0.98 }}
                   disabled={!!demoLoading}
-                  onClick={() => demo(d.role, d.email)}
-                  className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-surface-2/50 px-3 py-2.5 text-left text-sm transition-colors hover:border-brand/50 hover:bg-surface-2 disabled:opacity-60"
+                  onClick={() => demo(d.email, d.password)}
+                  className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface-2 px-3 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-surface-3 disabled:opacity-60"
                 >
-                  <Icon name={d.icon} size={18} className="shrink-0 text-brand" />
-                  <span className="font-medium">
-                    {demoLoading === d.role ? 'Signing in…' : ROLE_LABEL[d.role]}
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-deep text-xs font-semibold text-deep-ink">
+                    {d.name
+                      .split(' ')
+                      .map((p) => p[0])
+                      .join('')}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">
+                      {demoLoading === d.email ? 'Signing in…' : d.name}
+                    </span>
+                    <span className="block truncate text-xs text-ink-dim">
+                      {d.email} · {d.password}
+                    </span>
+                  </span>
+                  <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-dim">
+                    {ROLE_LABEL[d.role]}
                   </span>
                 </motion.button>
               </StaggerItem>
             ))}
           </Stagger>
-          <p className="mt-3 text-center text-xs text-ink-dim">
-            Password for all: <span className="mono text-ink">{DEMO_PASSWORD}</span> · type{' '}
-            <span className="mono text-ink">servererror</span> to simulate a 500
-          </p>
         </div>
       )}
     </AuthShell>

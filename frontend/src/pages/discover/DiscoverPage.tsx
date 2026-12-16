@@ -5,14 +5,15 @@ import { isMac } from '@/components/paletteStore'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { useCities, useEventsInfinite, type EventQuery } from '@/api/events'
+import { useCities, useEvents, useEventsInfinite, type EventQuery } from '@/api/events'
 import { Button } from '@/components/Button'
-import { CATEGORY } from '@/components/categories'
+import { CATEGORY, CATEGORY_ORDER } from '@/components/categories'
 import { EventCard, EventCardSkeleton, EventRowSkeleton } from '@/components/EventCard'
 import { Drawer } from '@/components/Dialog'
 import { Icon } from '@/components/Icon'
 import { Input } from '@/components/Input'
-import { Container, PageHeader } from '@/components/PageHeader'
+import { Container } from '@/components/PageHeader'
+import { DateStrip } from '@/ui/DateStrip'
 import { Select } from '@/components/Select'
 import { EmptyState, ErrorState } from '@/components/States'
 import { HeartButton } from '@/features/favourites/HeartButton'
@@ -21,7 +22,7 @@ import { useSmoothScroll } from '@/lib/useSmoothScroll'
 import { Stagger, StaggerItem } from '@/motion/primitives'
 import { springSoft } from '@/motion/tokens'
 
-const PAGE = 9
+const PAGE = 12
 type Sort = NonNullable<EventQuery['sort']>
 
 const iso = (d: Date) =>
@@ -120,16 +121,32 @@ export function DiscoverPage() {
     return () => io.disconnect()
   }, [events.hasNextPage, events.isFetchingNextPage, events.fetchNextPage, events])
 
+  const upcoming = useEvents({ sort: 'date', pageSize: 50 })
+  const dayDates = upcoming.data?.items.map((e) => e.startsAt) ?? []
   const chips = activeChips(f, set)
   const list = f.view === 'list'
 
   return (
     <Container>
-      <PageHeader
-        eyebrow="Discover"
-        title="What's on"
-        body="Matches, concerts, plays and festivals across Pakistan."
-      />
+      <div className="flex flex-wrap items-end justify-between gap-3 pt-6 pb-5">
+        <div>
+          <p className="eyebrow mb-2">Discover</p>
+          <h1 className="display text-[clamp(2.6rem,5vw,4rem)]">
+            What’s <em className="text-brand">on</em>
+          </h1>
+        </div>
+      </div>
+
+      <div className="mb-4 rounded-[var(--radius-panel)] border border-line bg-surface p-3 shadow-1 sm:p-4">
+        <CategoryStrip value={f.category} onChange={(c) => set({ category: c })} />
+        <div className="my-3 h-px bg-line" />
+        <DateStrip
+          days={21}
+          selected={f.from && f.from === f.to ? f.from : null}
+          onSelect={(k) => set({ from: k ?? '', to: k ?? '' })}
+          dates={dayDates}
+        />
+      </div>
 
       <form
         className="mb-6 flex flex-wrap items-start gap-3"
@@ -139,7 +156,7 @@ export function DiscoverPage() {
         }}
         role="search"
       >
-        <div className="min-w-[220px] flex-1">
+        <div className="min-w-[220px] flex-1 [&_div]:rounded-full">
           <Input
             aria-label="Search events"
             placeholder="Search events, venues, cities…"
@@ -180,9 +197,9 @@ export function DiscoverPage() {
         </Button>
       </form>
 
-      <div className="grid gap-8 lg:grid-cols-[250px_minmax(0,1fr)]">
+      <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="hidden lg:block" aria-label="Filters">
-          <div className="sticky top-24">
+          <div className="sticky top-20 rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-1">
             <Filters f={f} set={set} />
           </div>
         </aside>
@@ -260,7 +277,7 @@ export function DiscoverPage() {
             <div className={cn('transition-opacity', events.isPlaceholderData && 'opacity-60')}>
               <Stagger
                 key={`${JSON.stringify(query)}|${f.view}`}
-                className={list ? 'grid gap-4' : 'grid gap-5 sm:grid-cols-2 xl:grid-cols-3'}
+                className={list ? 'grid gap-3' : 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3'}
               >
                 {items.map((e, i) => (
                   <StaggerItem key={e.id} index={i % PAGE}>
@@ -314,7 +331,7 @@ export function DiscoverPage() {
 
 function ResultsGrid({ list, children }: { list: boolean; children: ReactNode }) {
   return (
-    <div className={list ? 'grid gap-4' : 'grid gap-5 sm:grid-cols-2 xl:grid-cols-3'}>
+    <div className={list ? 'grid gap-3' : 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3'}>
       {children}
     </div>
   )
@@ -329,7 +346,7 @@ function ViewToggle({
 }) {
   return (
     <div
-      className="flex h-11 items-center rounded-xl border border-line bg-surface p-1"
+      className="flex h-11 items-center rounded-full bg-surface-2 p-1"
       role="group"
       aria-label="Layout"
     >
@@ -341,14 +358,14 @@ function ViewToggle({
           aria-pressed={view === v}
           aria-label={v === 'grid' ? 'Grid view' : 'List view'}
           className={cn(
-            'relative grid h-full w-9 place-items-center rounded-lg transition-colors',
+            'relative grid h-full w-10 place-items-center rounded-full transition-colors',
             view === v ? 'text-ink' : 'text-ink-dim hover:text-ink',
           )}
         >
           {view === v && (
             <motion.span
               layoutId="view-pill"
-              className="absolute inset-0 rounded-lg bg-surface-2"
+              className="absolute inset-0 rounded-full bg-surface shadow-1"
               transition={springSoft}
             />
           )}
@@ -367,9 +384,7 @@ type SetF = ReturnType<typeof useFilters>['set']
 function FilterGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="space-y-3">
-      <legend className="mono mb-3 text-xs tracking-[0.18em] text-ink-dim uppercase">
-        {title}
-      </legend>
+      <legend className="eyebrow mb-3">{title}</legend>
       {children}
     </fieldset>
   )
@@ -392,8 +407,8 @@ function Pill({
       className={cn(
         'rounded-full border px-3 py-1.5 text-sm transition-colors',
         on
-          ? 'border-brand bg-brand/15 text-ink'
-          : 'border-line bg-surface text-ink-dim hover:border-ink-dim/50 hover:text-ink',
+          ? 'border-ink bg-deep text-deep-ink'
+          : 'border-line bg-surface text-ink-dim hover:border-line-strong hover:text-ink',
       )}
     >
       {children}
@@ -419,21 +434,7 @@ function Filters({ f, set }: { f: F; set: SetF }) {
   }
 
   return (
-    <div className="space-y-8">
-      <FilterGroup title="Category">
-        <div className="flex flex-wrap gap-2">
-          {Object.entries(CATEGORY).map(([key, c]) => (
-            <Pill
-              key={key}
-              on={f.category === key}
-              onClick={() => set({ category: f.category === key ? '' : key })}
-            >
-              {c.label}
-            </Pill>
-          ))}
-        </div>
-      </FilterGroup>
-
+    <div className="space-y-7">
       <FilterGroup title="City">
         <Select
           value={f.city || 'all'}
@@ -549,4 +550,46 @@ function activeChips(f: F, set: SetF) {
       clear: () => set({ minPrice: '', maxPrice: '' }),
     })
   return chips
+}
+
+/** Category tabs with icons, horizontally scrollable on phones. "All" clears. */
+function CategoryStrip({ value, onChange }: { value: string; onChange: (c: string) => void }) {
+  const items = [
+    { key: '', label: 'All', icon: 'grid' as const },
+    ...CATEGORY_ORDER.map((k) => ({ key: k, label: CATEGORY[k].label, icon: CATEGORY[k].icon })),
+  ]
+  return (
+    <div
+      className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1"
+      role="tablist"
+      aria-label="Category"
+    >
+      {items.map((c) => {
+        const on = value === c.key
+        return (
+          <button
+            key={c.key || 'all'}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onChange(on && c.key ? '' : c.key)}
+            className={cn(
+              'relative inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors',
+              on ? 'text-deep-ink' : 'text-ink-dim hover:bg-surface-2 hover:text-ink',
+            )}
+          >
+            {on && (
+              <motion.span
+                layoutId="cat-pill"
+                transition={springSoft}
+                className="absolute inset-0 rounded-full bg-deep"
+              />
+            )}
+            <Icon name={c.icon} size={16} className="relative" />
+            <span className="relative">{c.label}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
 }

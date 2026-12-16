@@ -219,7 +219,7 @@ export function SeatsPage() {
                   aria-pressed={view === v}
                   className={cn(
                     'mono rounded-full px-3 py-1 uppercase transition-colors',
-                    view === v ? 'bg-ink text-bg' : 'text-ink-dim hover:text-ink',
+                    view === v ? 'bg-deep text-deep-ink' : 'text-ink-dim hover:text-ink',
                   )}
                 >
                   {v}
@@ -277,7 +277,7 @@ export function SeatsPage() {
                   <MapLoading />
                 )}
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4">
-                  <p className="glass rounded-full px-3 py-1.5 text-xs text-ink-dim">
+                  <p className="bg-surface rounded-full px-3 py-1.5 text-xs text-ink-dim">
                     Drag to orbit · click a stand to fly in
                   </p>
                   <Button

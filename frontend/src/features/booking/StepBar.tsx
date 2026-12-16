@@ -18,10 +18,10 @@ export function StepBar({ current, className }: { current: number; className?: s
             {i > 0 && (
               <li
                 aria-hidden
-                className="relative h-0.5 flex-1 overflow-hidden rounded-full bg-line"
+                className="relative h-px flex-1 overflow-hidden bg-line-strong"
               >
                 <motion.span
-                  className="absolute inset-y-0 left-0 bg-brand"
+                  className="absolute inset-y-0 left-0 bg-deep"
                   initial={false}
                   animate={{ width: i <= current ? '100%' : '0%' }}
                   transition={springSoft}
@@ -34,17 +34,17 @@ export function StepBar({ current, className }: { current: number; className?: s
             >
               <span
                 className={cn(
-                  'grid size-7 place-items-center rounded-full border text-xs font-semibold transition-colors duration-300',
+                  'grid size-6 place-items-center rounded-full border text-[11px] font-semibold transition-colors duration-300',
                   done
-                    ? 'border-brand bg-brand text-brand-ink'
+                    ? 'border-deep bg-deep text-deep-ink'
                     : active
-                      ? 'border-brand text-brand shadow-[0_0_0_4px_var(--brand-glow)]'
+                      ? 'border-brand bg-brand text-brand-ink shadow-[0_0_0_4px_var(--brand-glow)]'
                       : 'border-line text-ink-dim',
                 )}
               >
                 {done ? <Icon name="check" size={14} /> : <span className="mono">{i + 1}</span>}
               </span>
-              <span className={cn('max-sm:hidden', active || done ? 'text-ink' : 'text-ink-dim')}>
+              <span className={cn('text-[13px] font-medium max-sm:hidden', active || done ? 'text-ink' : 'text-ink-dim')}>
                 {label}
               </span>
             </li>

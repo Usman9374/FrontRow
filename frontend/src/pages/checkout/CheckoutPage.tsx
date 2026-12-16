@@ -24,6 +24,8 @@ import {
   type PromoResult,
 } from '@/api/schemas'
 import { Badge, Skeleton } from '@/components/Badge'
+import { Photo } from '@/ui/Photo'
+import { thumbOf } from '@/components/categories'
 import { Button } from '@/components/Button'
 import { Icon, type IconName } from '@/components/Icon'
 import { Input } from '@/components/Input'
@@ -627,13 +629,9 @@ function Summary({
   const e = hold.event
   const paying = phase === 'paying'
   return (
-    <div className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface">
-      <div
-        className="relative p-5"
-        style={{
-          background: `linear-gradient(135deg, oklch(0.42 0.14 ${e.posterHue} / 0.55), transparent 70%)`,
-        }}
-      >
+    <div className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface shadow-1">
+      <Photo src={thumbOf(e.posterUrl)} className="h-28 w-full" />
+      <div className="relative p-5">
         <div className="flex items-center gap-4">
           <CountdownRing
             leftMs={phase === 'declined' ? 0 : leftMs}
@@ -650,7 +648,7 @@ function Summary({
                   : 'Seats held for you'}
             </p>
             <p
-              className="truncate font-display text-lg leading-tight font-semibold"
+              className="truncate text-lg leading-tight font-semibold tracking-tight"
               title={e.title}
             >
               {e.title}
