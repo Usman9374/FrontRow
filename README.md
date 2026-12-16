@@ -41,8 +41,19 @@ No backend yet? `npm run stub` starts a tiny one (sign-in and the public event p
 
 No secrets ever go in the frontend env: only public `VITE_` URLs.
 
-### Demo accounts (mock API only)
-All use the password `frontrow123`. The login page has one-click chips for each.
+### Demo accounts
+Quick ones, password `111111` (mock API, and the real backend after `npm run db:seed`):
+
+| Role | Email |
+|---|---|
+| Customer | `usman@gmail.com` |
+| Organizer | `organizer@gmail.com` |
+| Gate staff | `staff@gmail.com` |
+| Admin | `admin@gmail.com` |
+
+The mock API also has `hira@`, `ali@`, `mahnoor@`, `zain@` and `sara@gmail.com` (customers, `111111`).
+
+The original accounts still use the password `frontrow123`. The login page has one-click chips for both sets.
 
 | Role | Email | Lands on |
 |---|---|---|
@@ -58,6 +69,9 @@ In mock mode the seat map changes on its own every few seconds (other customers 
 To demo several roles side by side, sign in as a different role in each tab. Changes made in one tab, like an admin approving an event, show up in the others. Each tab keeps its own sign-in until it is reloaded; after a reload it takes the most recent one, so for a long demo use a private window or a second browser profile per role.
 
 Bookings, tickets, holds, reviews and the audit log are kept in `localStorage` (`frontrow.mockdb.ledger`), so a refresh keeps your tickets; remove that key to start over. The demo customer already has used tickets for two past events, so a review can be written straight away. Promo codes: `FRONTROW10` (10%), `WELCOME500` (Rs 500 off), `QALANDARS25` (one event only), `SUMMER20` (expired), `EARLYBIRD` (used up). To see the hold countdown turn amber and expire: `window.__frontrow.shortenHolds(50)`, then reload the checkout.
+
+## Photos
+Every event has its own real photo from Unsplash (free license), stored in `frontend/public/images/` with credits in `frontend/public/images/CREDITS.md`.
 
 ## Status
 Phase 1 (foundation and design system) is done: tokens and both themes, motion primitives with a Motion off switch, core components, app shell, MSW mock API, login/register and role guards.
