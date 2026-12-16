@@ -1,3 +1,4 @@
+import { BrandMark, Wordmark } from '@/ui/Brand'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'motion/react'
 import { useEffect } from 'react'
@@ -32,11 +33,11 @@ if (USE_MOCKS && typeof window !== 'undefined')
 
 function Splash() {
   return (
-    <div className="grid min-h-dvh place-items-center">
-      <div
-        className="size-10 animate-spin rounded-full border-2 border-brand border-r-transparent"
-        aria-label="Loading"
-      />
+    <div className="grid min-h-dvh place-items-center" aria-label="Loading">
+      <div className="flex flex-col items-center gap-4 text-ink">
+        <BrandMark className="size-14 animate-pulse rounded-2xl" />
+        <Wordmark className="h-5 opacity-80" />
+      </div>
     </div>
   )
 }

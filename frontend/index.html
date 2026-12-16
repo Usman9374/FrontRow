@@ -1,16 +1,23 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta property="og:title" content="frontrow" />
+    <meta property="og:description" content="Pick your seat. Get your QR. Go." />
+    <meta property="og:image" content="/brand/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f0eee9" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="FrontRow: find an event, pick your exact seat, get your ticket." />
-    <title>FrontRow</title>
+    <meta name="description" content="frontrow: find an event, pick your exact seat, get your ticket." />
+    <title>frontrow</title>
     <script>
       // Apply the saved theme before first paint so there is no flash.
       try {
-        var s = JSON.parse(localStorage.getItem('frontrow.settings') || '{}').state || {}
-        document.documentElement.dataset.theme = s.theme === 'light' ? 'light' : 'dark'
+        var s = JSON.parse(localStorage.getItem('frontrow.settings.v2') || '{}').state || {}
+        document.documentElement.dataset.theme = s.theme === 'dark' ? 'dark' : 'light'
         document.documentElement.dataset.motion = s.motionOff ? 'off' : 'on'
       } catch (e) {}
     </script>

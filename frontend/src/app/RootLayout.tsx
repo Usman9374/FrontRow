@@ -12,39 +12,27 @@ import { useSettings } from '@/features/settings/settings'
 import { cn } from '@/lib/cn'
 import { PageTransition } from '@/motion/primitives'
 import { springSoft } from '@/motion/tokens'
+import { Bubble } from '@/ui/Bubble'
+import { BrandMark, HALFTONE, Wordmark } from '@/ui/Brand'
+import { useScrolled } from '@/ui/headless'
 import { NAV } from './nav'
 import { resetClientState } from './queryClient'
 
-export function Logo({ className }: { className?: string }) {
+export function Logo({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <Link
       to="/"
-      className={cn('group flex items-center gap-2.5', className)}
-      aria-label="FrontRow home"
+      className={cn('group flex items-center gap-2', className)}
+      aria-label="frontrow home"
     >
-      <svg
-        viewBox="0 0 64 64"
-        className="size-8 transition-transform duration-300 group-hover:rotate-[-8deg]"
+      <BrandMark className="transition-transform duration-300 group-hover:rotate-[-8deg]" />
+      <span
+        className={cn(
+          'overflow-hidden transition-[max-width,opacity] duration-300',
+          compact ? 'max-w-0 opacity-0 sm:max-w-32 sm:opacity-100' : 'max-w-32',
+        )}
       >
-        <rect width="64" height="64" rx="16" fill="var(--surface-2)" />
-        <path
-          d="M12 44a20 20 0 0 1 40 0"
-          fill="none"
-          stroke="var(--brand)"
-          strokeWidth="6"
-          strokeLinecap="round"
-        />
-        <path
-          d="M21 44a11 11 0 0 1 22 0"
-          fill="none"
-          stroke="var(--tier-vip)"
-          strokeWidth="5"
-          strokeLinecap="round"
-        />
-        <circle cx="32" cy="44" r="4" fill="var(--ink)" />
-      </svg>
-      <span className="font-display text-xl font-bold tracking-tight">
-        Front<span className="text-brand">Row</span>
+        <Wordmark className="h-[19px]" />
       </span>
     </Link>
   )
@@ -82,11 +70,11 @@ function SearchButton() {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="mr-1 hidden h-9 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-ink-dim transition-colors hover:border-ink-dim/50 hover:text-ink lg:flex"
+        className="hidden h-10 items-center gap-2 rounded-full bg-surface-2 pr-2 pl-3.5 text-sm text-ink-dim transition-colors hover:text-ink lg:flex"
         aria-label="Quick search"
       >
         <Icon name="search" size={16} /> Search
-        <kbd className="mono ml-4 rounded-md border border-line px-1.5 text-[11px]">
+        <kbd className="mono ml-6 rounded-full bg-surface px-2 py-0.5 text-[11px] shadow-1">
           {isMac() ? '⌘K' : 'Ctrl K'}
         </kbd>
       </button>
@@ -130,11 +118,11 @@ function UserMenu() {
   const navigate = useNavigate()
   if (!user) {
     return (
-      <div className="flex items-center gap-1.5">
-        <Button variant="ghost" size="sm" onClick={() => navigate('/login')}>
+      <div className="flex items-center gap-1">
+        <Button variant="ghost" onClick={() => navigate('/login')} className="h-10 px-4">
           Sign in
         </Button>
-        <Button size="sm" onClick={() => navigate('/register')} className="max-sm:hidden">
+        <Button onClick={() => navigate('/register')} className="h-10 px-4 max-sm:hidden">
           Get started
         </Button>
       </div>
@@ -149,10 +137,10 @@ function UserMenu() {
     <Popover.Root>
       <Popover.Trigger asChild>
         <button
-          className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pr-3 pl-1 transition-colors hover:border-ink-dim/50"
+          className="ml-0.5 flex h-10 items-center gap-2 rounded-full bg-surface-2 pr-3.5 pl-1 transition-colors hover:bg-surface-3"
           aria-label="Account menu"
         >
-          <span className="grid size-7 place-items-center rounded-full bg-brand text-xs font-semibold text-brand-ink">
+          <span className="grid size-8 place-items-center rounded-full bg-deep text-xs font-semibold text-deep-ink">
             {initials}
           </span>
           <span className="text-sm font-medium max-sm:hidden">{user.fullName.split(' ')[0]}</span>
@@ -161,7 +149,7 @@ function UserMenu() {
       <Popover.Portal>
         <Popover.Content
           align="end"
-          sideOffset={8}
+          sideOffset={14}
           className="z-50 w-64 rounded-2xl border border-line bg-surface p-2 shadow-3 data-[state=open]:animate-[pop-in_160ms_var(--ease-out)]"
         >
           <div className="px-3 py-2.5">
@@ -204,51 +192,64 @@ function UserMenu() {
   )
 }
 
-function TopNav() {
+/**
+ * No header bar: the logo floats on its own, with two solid bubbles (nav, actions). They tighten
+ * once you scroll. On phones the nav moves into one floating pill at the bottom.
+ */
+function BubbleNav() {
   const user = useSession((s) => s.user)
   const items = NAV[user?.role ?? 'GUEST']
+  const scrolled = useScrolled(24)
   return (
-    <header className="glass sticky top-0 z-40 border-b border-line/70">
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
-        <Logo />
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
-          {items.map((it) => (
-            <NavLink
-              key={it.to}
-              to={it.to}
-              end={it.to === '/'}
-              className={({ isActive }) =>
-                cn(
-                  'relative rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                  isActive ? 'text-ink' : 'text-ink-dim hover:text-ink',
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  {isActive && (
-                    <motion.span
-                      layoutId="nav-pill"
-                      className="absolute inset-0 rounded-lg bg-surface-2"
-                      transition={springSoft}
-                    />
-                  )}
-                  <span className="relative">{it.label}</span>
-                </>
-              )}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-1">
+    <div
+      className={cn(
+        'pointer-events-none fixed inset-x-0 top-0 z-40 transition-[padding] duration-300',
+        scrolled ? 'pt-2.5' : 'pt-4',
+      )}
+    >
+      <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 sm:px-6">
+        <div className="pointer-events-auto flex h-12 items-center">
+          <Logo compact={scrolled} />
+        </div>
+        <Bubble asChild className="pointer-events-auto h-12 p-1 max-md:hidden">
+          <nav aria-label="Main" className="mx-auto">
+            {items.map((it) => (
+              <NavLink
+                key={it.to}
+                to={it.to}
+                end={it.to === '/' || it.to === '/studio' || it.to === '/admin'}
+                className={({ isActive }) =>
+                  cn(
+                    'relative flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors',
+                    isActive ? 'text-deep-ink' : 'text-ink-dim hover:text-ink',
+                  )
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <motion.span
+                        layoutId="nav-pill"
+                        className="absolute inset-0 rounded-full bg-deep"
+                        transition={springSoft}
+                      />
+                    )}
+                    <Icon name={it.icon} size={16} className="relative" />
+                    <span className="relative">{it.label}</span>
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </nav>
+        </Bubble>
+        <Bubble className="pointer-events-auto ml-auto h-12 gap-0.5 p-1 md:ml-0">
           <SearchButton />
           <MotionToggle />
           <ThemeToggle />
-          <div className="ml-1.5">
-            <UserMenu />
-          </div>
-        </div>
+          <UserMenu />
+        </Bubble>
       </div>
-    </header>
+    </div>
   )
 }
 
@@ -256,20 +257,19 @@ function BottomBar() {
   const user = useSession((s) => s.user)
   const items = NAV[user?.role ?? 'GUEST']
   return (
-    <nav
-      aria-label="Main mobile"
-      className="glass fixed inset-x-0 bottom-0 z-40 border-t border-line/70 pb-[env(safe-area-inset-bottom)] md:hidden"
-    >
-      <ul className="mx-auto flex max-w-md justify-around">
-        {items.slice(0, 4).map((it) => (
-          <li key={it.to}>
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:hidden">
+      <Bubble asChild className="pointer-events-auto h-14 gap-1 p-1.5">
+        <nav aria-label="Main mobile">
+          {items.slice(0, 4).map((it) => (
             <NavLink
+              key={it.to}
               to={it.to}
-              end={it.to === '/'}
+              end={it.to === '/' || it.to === '/studio' || it.to === '/admin'}
+              aria-label={it.label}
               className={({ isActive }) =>
                 cn(
-                  'relative flex h-16 w-20 flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors',
-                  isActive ? 'text-brand' : 'text-ink-dim',
+                  'relative flex h-11 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-medium transition-colors',
+                  isActive ? 'text-deep-ink' : 'text-ink-dim',
                 )
               }
             >
@@ -278,19 +278,19 @@ function BottomBar() {
                   {isActive && (
                     <motion.span
                       layoutId="bottom-pill"
-                      className="absolute top-0 h-0.5 w-8 rounded-full bg-brand"
+                      className="absolute inset-0 rounded-full bg-deep"
                       transition={springSoft}
                     />
                   )}
-                  <Icon name={it.icon} size={22} />
-                  {it.label}
+                  <Icon name={it.icon} size={19} className="relative" />
+                  {isActive && <span className="relative">{it.label}</span>}
                 </>
               )}
             </NavLink>
-          </li>
-        ))}
-      </ul>
-    </nav>
+          ))}
+        </nav>
+      </Bubble>
+    </div>
   )
 }
 
@@ -343,39 +343,55 @@ function Footer() {
       title: 'Explore',
       links: [
         { to: '/events', label: 'All events' },
-        { to: '/events?category=cricket', label: 'Cricket' },
         { to: '/events?category=concert', label: 'Concerts' },
+        { to: '/events?category=cricket', label: 'Cricket' },
+        { to: '/events?category=nightlife', label: 'Nightlife' },
         { to: '/events?category=theatre', label: 'Theatre' },
+        { to: '/events?category=food', label: 'Food & drink' },
       ],
     },
     { title: 'Your account', links: accountLinks(role) },
     ...(behind.length ? [{ title: 'Behind the scenes', links: behind }] : []),
   ]
   return (
-    <footer className="mt-24 border-t border-line/70">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_repeat(3,1fr)]">
-        <div className="space-y-3">
-          <Logo />
-          <p className="max-w-xs text-sm text-ink-dim">
-            Pick your exact seat on a live venue map, hold it for ten minutes, walk in with a QR
-            ticket.
-          </p>
-          <p className="mono text-xs text-ink-dim">IT433 semester project</p>
-        </div>
-        {cols.map((c) => (
-          <div key={c.title}>
-            <p className="mono mb-3 text-xs tracking-[0.18em] text-ink-dim uppercase">{c.title}</p>
-            <ul className="space-y-2 text-sm">
-              {c.links.map((l) => (
-                <li key={l.to}>
-                  <Link to={l.to} className="text-ink-dim transition-colors hover:text-ink">
-                    {l.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+    <footer className="mt-16 px-4 pb-6 sm:px-6">
+      <div className="mx-auto max-w-7xl overflow-hidden rounded-[var(--radius-panel)] bg-[#0a0a0a] text-[#f4efe6]">
+        {/* Brand banner: the halftone from the logo artwork, with the wordmark on it. */}
+        <div className="relative h-40 sm:h-56">
+          <img
+            src={HALFTONE}
+            alt=""
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover opacity-90"
+          />
+          <div className="absolute inset-0 bg-[linear-gradient(to_bottom,transparent_30%,#0a0a0a)]" />
+          <div className="absolute inset-x-8 bottom-4 flex items-end justify-between gap-4 sm:inset-x-10">
+            <Wordmark className="h-10 sm:h-16" />
+            <p className="pb-1 text-sm opacity-70 max-sm:hidden">See you in the front row.</p>
           </div>
-        ))}
+        </div>
+        <div className="grid gap-8 p-8 pt-6 sm:p-10 sm:pt-6 md:grid-cols-3">
+          {cols.map((c) => (
+            <div key={c.title}>
+              <p className="mono mb-3 text-[11px] tracking-[0.16em] uppercase opacity-50">
+                {c.title}
+              </p>
+              <ul className="space-y-2 text-sm">
+                {c.links.map((l) => (
+                  <li key={l.to}>
+                    <Link to={l.to} className="opacity-75 transition-opacity hover:opacity-100">
+                      {l.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#f4efe6]/10 px-8 py-4 text-xs opacity-50 sm:px-10">
+          <span>© 2026 frontrow · IT433 semester project</span>
+          <span>Event photos from Unsplash</span>
+        </div>
       </div>
     </footer>
   )
@@ -385,15 +401,15 @@ export function RootLayout() {
   const location = useLocation()
   const outlet = useOutlet()
   return (
-    <div className="flex min-h-dvh flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+    <div className="flex min-h-dvh flex-col pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-0">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-brand focus:px-3 focus:py-2 focus:text-brand-ink"
       >
         Skip to content
       </a>
-      <TopNav />
-      <main id="main" className="relative flex-1">
+      <BubbleNav />
+      <main id="main" className="relative flex-1 pt-[76px]">
         {/* popLayout: the next page mounts while the old one leaves, so shared elements
             (the event poster) can morph from the card into the page header. */}
         <AnimatePresence mode="popLayout" initial={false}>
