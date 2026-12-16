@@ -54,7 +54,7 @@ export function DataTable<T>({
       )}
     >
       <table className="hidden w-full text-sm lg:table">
-        <thead className="sticky top-0 z-10 bg-surface-2/95 backdrop-blur">
+        <thead className="sticky top-0 z-10 bg-surface-2">
           <tr>
             {columns.map((c) => (
               <th

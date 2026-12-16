@@ -241,7 +241,7 @@ export function drawSeats(ctx: CanvasRenderingContext2D, d: SeatDrawState) {
       ctx.stroke()
     }
 
-    // Selected: white seat, tier ring, slow pulsing glow.
+    // Selected: a midnight seat (sky in dark mode), tier ring, slow pulsing glow.
     if (mine.length) {
       const pulse = d.animate ? 0.5 + 0.5 * Math.sin(now / 420) : 0.6
       ctx.beginPath()
@@ -251,7 +251,7 @@ export function drawSeats(ctx: CanvasRenderingContext2D, d: SeatDrawState) {
       }
       ctx.fillStyle = alpha(color, 0.18 + pulse * 0.14)
       ctx.fill()
-      fillSeats(ctx, ix, mine, r, lod, '#ffffff')
+      fillSeats(ctx, ix, mine, r, lod, pal.mine)
       ctx.beginPath()
       for (const i of mine) addSeat(ctx, ix, i, r, lod)
       ctx.strokeStyle = color
@@ -279,7 +279,7 @@ export function drawSeats(ctx: CanvasRenderingContext2D, d: SeatDrawState) {
 
     // Seat numbers when very close.
     if (lod === 2 && sr >= 13) {
-      ctx.font = `600 ${r * 0.72}px "JetBrains Mono Variable", monospace`
+      ctx.font = `600 ${r * 0.72}px "Geist Variable", system-ui, sans-serif`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillStyle = pal.dark ? 'rgba(7,8,12,0.75)' : 'rgba(255,255,255,0.85)'

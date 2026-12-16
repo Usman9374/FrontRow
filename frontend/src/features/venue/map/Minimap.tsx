@@ -36,7 +36,7 @@ export function Minimap({
 
   return (
     <div
-      className="overflow-hidden rounded-xl border border-line bg-glass shadow-2 backdrop-blur-md"
+      className="overflow-hidden rounded-xl border border-line bg-surface shadow-2"
       aria-hidden
     >
       <Stage

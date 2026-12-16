@@ -24,12 +24,12 @@ export function Stat({
   const up = (changePct ?? 0) > 0
   const down = (changePct ?? 0) < 0
   return (
-    <div className="rounded-[var(--radius-card)] border border-line bg-surface p-5">
+    <div className="rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-1">
       <div className="flex items-center justify-between text-ink-dim">
         <span className="text-sm">{label}</span>
         <Icon name={icon} size={18} />
       </div>
-      <p className="mono mt-4 truncate text-2xl font-semibold xl:text-3xl">
+      <p className="mt-3 truncate text-2xl font-semibold tracking-tight tabular xl:text-[28px]">
         <CountUp value={value} format={format} />
       </p>
       {changePct !== undefined && (

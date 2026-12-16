@@ -1,6 +1,4 @@
-import '@fontsource-variable/bricolage-grotesque'
 import '@fontsource-variable/geist'
-import '@fontsource-variable/jetbrains-mono'
 import './styles/globals.css'
 import './features/settings/settings'
 

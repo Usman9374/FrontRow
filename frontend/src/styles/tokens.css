@@ -1,81 +1,105 @@
-/* FrontRow design tokens. "Stadium at night": see docs/ROADMAP.md §2.
+/* FrontRow design tokens. Light cream first, forest-green accent, midnight ink, solid surfaces.
+   No glass, no glows: depth comes from real soft shadows and 1px hairlines.
    Every color in the app comes from here, so both themes stay complete. */
 
 :root,
-[data-theme='dark'] {
-  color-scheme: dark;
-  --bg: #07080c;
-  --surface: #10131a;
-  --surface-2: #171b25;
-  --line: #252a36;
-  --ink: #f4f1e8;
-  --ink-dim: #9aa0ae;
-  --brand: #ff5a36;
-  --brand-ink: #160602;
-  --ok: #3ddc97;
-  --warn: #ffb020;
-  --err: #ff4d6a;
-
-  /* Tier colors: identical meaning on map, legend, ticket and charts. */
-  --tier-vip: #e9c46a;
-  --tier-premium: #9b7bff;
-  --tier-enclosure: #ff7a9a;
-  --tier-standard: #2ec4b6;
-  --tier-general: #4d8dff;
-  --tier-ga: #ff8a3d;
-
-  --glass: rgb(16 19 26 / 0.72);
-  --floodlight: rgb(255 244 214 / 0.07);
-  --brand-glow: rgb(255 90 54 / 0.35);
-  --shadow-1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.5);
-  --shadow-2:
-    0 1px 0 rgb(255 255 255 / 0.05) inset, 0 8px 24px -8px rgb(0 0 0 / 0.6),
-    0 2px 6px rgb(0 0 0 / 0.4);
-  --shadow-3: 0 24px 64px -16px rgb(0 0 0 / 0.75), 0 4px 12px rgb(0 0 0 / 0.5);
-}
-
 [data-theme='light'] {
   color-scheme: light;
-  --bg: #f6f5f1;
-  --surface: #ffffff;
-  --surface-2: #efede6;
-  --line: #dedad0;
-  --ink: #14161c;
-  --ink-dim: #5c6170;
-  --brand: #e5431f;
-  --brand-ink: #ffffff;
-  --ok: #138a5a;
-  --warn: #b36b00;
-  --err: #d1243f;
+  /* Palette: cloud dancer, fresh cream, cloud white, muted sage, ivory, sky blue,
+     forest green, storm cloud, midnight, #1c1c1c. No pure white anywhere. */
+  --bg: #f0eee9;
+  --surface: #fefcf6;
+  --surface-2: #f4efe6;
+  --surface-3: #eae8e1;
+  --line: #e6e2d3;
+  --line-strong: #daddd8;
+  --ink: #1c1c1c;
+  --ink-dim: #686867;
+  --ink-faint: #9a9a96;
+  --brand: #5e6c5b;
+  --brand-ink: #fefcf6;
+  --brand-soft: #e3e8de;
+  --deep: #162a2c;
+  --deep-ink: #f4efe6;
+  /* "Yours" (held / selected by you). */
+  --mine: #162a2c;
+  --mine-soft: #d6e0e2;
+  --ok: #4f7a5a;
+  --warn: #a8742a;
+  --err: #b4463c;
 
-  --tier-vip: #b88a1e;
-  --tier-premium: #6c4ae0;
-  --tier-enclosure: #d6406a;
-  --tier-standard: #0f8f84;
-  --tier-general: #2563d9;
-  --tier-ga: #db5f12;
+  --tier-vip: #b8924a;
+  --tier-premium: #6b7fa3;
+  --tier-enclosure: #b56f6a;
+  --tier-standard: #5e8a7e;
+  --tier-general: #7d9bb0;
+  --tier-ga: #c98a5b;
 
-  --glass: rgb(255 255 255 / 0.75);
-  --floodlight: rgb(255 196 120 / 0.14);
-  --brand-glow: rgb(229 67 31 / 0.25);
-  --shadow-1: 0 1px 2px rgb(20 22 28 / 0.06);
-  --shadow-2: 0 8px 24px -10px rgb(20 22 28 / 0.18), 0 2px 6px rgb(20 22 28 / 0.06);
-  --shadow-3: 0 24px 64px -20px rgb(20 22 28 / 0.3), 0 4px 12px rgb(20 22 28 / 0.08);
+  /* Focus ring color (kept under the old name, used by inputs and steps). */
+  --brand-glow: rgb(94 108 91 / 0.22);
+  --shadow-1: 0 1px 2px rgb(28 28 28 / 0.05), 0 0 0 1px rgb(28 28 28 / 0.03);
+  --shadow-2: 0 10px 30px -12px rgb(22 42 44 / 0.2), 0 2px 6px rgb(28 28 28 / 0.05);
+  --shadow-3: 0 30px 70px -24px rgb(22 42 44 / 0.3), 0 6px 16px rgb(28 28 28 / 0.06);
+  --shadow-bubble: 0 8px 24px -10px rgb(22 42 44 / 0.25), 0 1px 3px rgb(28 28 28 / 0.08);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  /* Midnight, with cream ink. */
+  --bg: #0f1e20;
+  --surface: #162a2c;
+  --surface-2: #1d3437;
+  --surface-3: #25403f;
+  --line: #27403f;
+  --line-strong: #34504e;
+  --ink: #f4efe6;
+  --ink-dim: #a9b0aa;
+  --ink-faint: #727c77;
+  --brand: #9aab95;
+  --brand-ink: #0f1e20;
+  --brand-soft: #2a3a2c;
+  --deep: #f0eee9;
+  --deep-ink: #162a2c;
+  --mine: #d6e0e2;
+  --mine-soft: #2a4245;
+  --ok: #8fbf98;
+  --warn: #e0b061;
+  --err: #e5867b;
+
+  --tier-vip: #d9b770;
+  --tier-premium: #95a8cc;
+  --tier-enclosure: #d39590;
+  --tier-standard: #86b3a6;
+  --tier-general: #a3bfd2;
+  --tier-ga: #e2a77b;
+
+  --brand-glow: rgb(154 171 149 / 0.25);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(244 239 230 / 0.03);
+  --shadow-2: 0 12px 30px -12px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.35);
+  --shadow-3: 0 30px 70px -24px rgb(0 0 0 / 0.7), 0 6px 16px rgb(0 0 0 / 0.4);
+  --shadow-bubble: 0 10px 30px -10px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(244 239 230 / 0.05);
 }
 
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
   --color-ink-dim: var(--ink-dim);
+  --color-ink-faint: var(--ink-faint);
   --color-brand: var(--brand);
   --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
+  --color-deep: var(--deep);
+  --color-deep-ink: var(--deep-ink);
+  --color-mine: var(--mine);
+  --color-mine-soft: var(--mine-soft);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-err: var(--err);
-  --color-glass: var(--glass);
   --color-tier-vip: var(--tier-vip);
   --color-tier-premium: var(--tier-premium);
   --color-tier-enclosure: var(--tier-enclosure);
@@ -83,15 +107,19 @@
   --color-tier-general: var(--tier-general);
   --color-tier-ga: var(--tier-ga);
 
-  --font-display: 'Bricolage Grotesque Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  /* One family everywhere: Geist (headlines are just heavier and tighter). */
+  --font-display: 'Geist Variable', -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, sans-serif;
+  /* Numbers use Geist's tabular figures, not a code font. */
+  --font-mono: 'Geist Variable', -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, sans-serif;
 
   --shadow-1: var(--shadow-1);
   --shadow-2: var(--shadow-2);
   --shadow-3: var(--shadow-3);
+  --shadow-bubble: var(--shadow-bubble);
 
   --radius-card: 1.25rem;
+  --radius-panel: 1.75rem;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 }

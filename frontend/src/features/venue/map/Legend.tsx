@@ -77,8 +77,8 @@ export function Legend({
         })}
       </ul>
       <ul className="flex flex-wrap gap-x-3 gap-y-1 pt-2 text-[11px] text-ink-dim">
-        <LegendKey label="Available" swatch="bg-ink" />
-        <LegendKey label="Yours" swatch="bg-white ring-2 ring-brand" />
+        <LegendKey label="Available" swatch="bg-tier-standard" />
+        <LegendKey label="Yours" swatch="bg-mine ring-2 ring-brand" />
         <LegendKey
           label="Held"
           swatch="bg-ink/30 bg-[repeating-linear-gradient(45deg,transparent_0_2px,var(--ink-dim)_2px_3px)]"

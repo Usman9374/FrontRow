@@ -4,22 +4,19 @@ import { Reveal } from '@/motion/primitives'
 export function PageHeader({
   eyebrow,
   title,
-  body,
   actions,
 }: {
   eyebrow?: ReactNode
   title: ReactNode
+  /** Ignored: headers are title-only now (kept so callers still compile). */
   body?: ReactNode
   actions?: ReactNode
 }) {
   return (
-    <div className="flex flex-col gap-6 pt-10 pb-8 sm:flex-row sm:items-end sm:justify-between">
+    <div className="flex flex-col gap-4 pt-6 pb-6 sm:flex-row sm:items-end sm:justify-between">
       <Reveal>
-        {eyebrow && (
-          <p className="mono mb-3 text-xs tracking-[0.2em] text-brand uppercase">{eyebrow}</p>
-        )}
-        <h1 className="text-4xl font-bold sm:text-5xl">{title}</h1>
-        {body && <p className="mt-3 max-w-xl text-ink-dim">{body}</p>}
+        {eyebrow && <p className="eyebrow mb-2">{eyebrow}</p>}
+        <h1 className="display text-[clamp(2.4rem,5vw,3.6rem)]">{title}</h1>
       </Reveal>
       {actions && <Reveal delay={0.08}>{actions}</Reveal>}
     </div>

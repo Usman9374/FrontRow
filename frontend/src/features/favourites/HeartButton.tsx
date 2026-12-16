@@ -59,7 +59,7 @@ export function HeartButton({
       aria-label={on ? 'Remove from saved events' : 'Save event'}
       title={on ? 'Saved' : 'Save'}
       className={cn(
-        'glass relative grid place-items-center rounded-full border border-white/10 transition-colors',
+        'relative grid place-items-center rounded-full border border-line bg-surface shadow-1 transition-colors',
         size === 'lg' ? 'size-12' : 'size-9',
         on ? 'text-err' : 'text-ink hover:text-err',
         className,

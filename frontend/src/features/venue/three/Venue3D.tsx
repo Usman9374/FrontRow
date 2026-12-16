@@ -450,7 +450,7 @@ function ZoneTag({
   tierName?: string
 }) {
   return (
-    <div className="glass w-max max-w-60 rounded-xl border border-line px-3 py-2 text-sm text-ink shadow-2">
+    <div className="bg-surface w-max max-w-60 rounded-xl border border-line px-3 py-2 text-sm text-ink shadow-2">
       <div className="flex items-center gap-2 font-semibold">
         <span
           className="size-2.5 rounded-full"

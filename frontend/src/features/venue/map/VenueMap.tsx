@@ -715,7 +715,7 @@ export function VenueMap(props: VenueMapProps) {
                             : `${left.toLocaleString()} left`
                       }
                       fontSize={sub}
-                      fontFamily="JetBrains Mono Variable, monospace"
+                      fontFamily="Geist Variable, system-ui, sans-serif"
                       fill={left > 0 ? alpha(labelColor, 0.78) : pal.inkDim}
                       wrap="none"
                       ellipsis
@@ -741,7 +741,7 @@ export function VenueMap(props: VenueMapProps) {
       )}
 
       {/* Controls */}
-      <div className="absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl border border-line bg-glass shadow-2 backdrop-blur-md">
+      <div className="absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-2">
         <MapButton label="Zoom in" onClick={() => zoomAt(1.5, undefined, true)}>
           <span className="text-lg leading-none">+</span>
         </MapButton>
@@ -753,7 +753,7 @@ export function VenueMap(props: VenueMapProps) {
         </MapButton>
       </div>
 
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 hidden rounded-lg bg-glass px-2.5 py-1 text-xs text-ink-dim backdrop-blur-md sm:block">
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 hidden rounded-lg bg-surface px-2.5 py-1 text-xs text-ink-dim sm:block">
         {seatsMode
           ? groupSize > 1
             ? `Picking ${groupSize} together · ${Math.max(0, room)} of ${MAX_PER_ORDER} left`

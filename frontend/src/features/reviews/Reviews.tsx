@@ -319,7 +319,7 @@ export function Reviews({ eventId, ended }: { eventId: number; ended: boolean })
           <div className="h-fit rounded-[var(--radius-card)] border border-line bg-surface p-5">
             {d.count ? (
               <>
-                <p className="font-display text-5xl font-bold">{d.average.toFixed(1)}</p>
+                <p className="display text-6xl">{d.average.toFixed(1)}</p>
                 <Stars value={d.average} size={18} />
                 <p className="mt-1 text-xs text-ink-dim">
                   from {d.count} attendee{d.count === 1 ? '' : 's'}

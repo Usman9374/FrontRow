@@ -14,11 +14,9 @@
 
   body {
     min-height: 100dvh;
-    /* Floodlight wash from the top of the page. */
-    background:
-      radial-gradient(1200px 520px at 15% -10%, var(--floodlight), transparent 60%),
-      radial-gradient(900px 480px at 90% -20%, var(--floodlight), transparent 60%), var(--bg);
-    background-attachment: fixed;
+    background: var(--bg);
+    font-feature-settings: 'ss01', 'cv11';
+    letter-spacing: -0.006em;
     transition:
       background-color 220ms var(--ease-out),
       color 220ms var(--ease-out);
@@ -38,8 +36,16 @@
   h1,
   h2,
   h3 {
-    font-family: var(--font-display);
-    letter-spacing: -0.03em;
+    letter-spacing: -0.025em;
+  }
+
+  img {
+    -webkit-user-drag: none;
+  }
+
+  /* Grid cells may shrink below their content (stops long titles pushing the page wide). */
+  .grid > * {
+    min-width: 0;
   }
 }
 
@@ -51,10 +57,42 @@
   .tabular {
     font-variant-numeric: tabular-nums;
   }
-  .glass {
-    background: var(--glass);
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
+  /* Big headlines: same family, heavier and tighter (Apple-style). */
+  .display {
+    font-family: var(--font-display);
+    font-weight: 650;
+    letter-spacing: -0.045em;
+    line-height: 0.98;
+  }
+  .display em {
+    font-style: normal;
+  }
+  /* Solid floating pill: the navigation "bubbles". Not translucent, on purpose. */
+  .bubble {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-bubble);
+  }
+  /* Small uppercase label above a heading. */
+  .eyebrow {
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  /* Ticket edge details from the boarding-pass references. */
+  .perforation {
+    background-image: linear-gradient(90deg, var(--line-strong) 50%, transparent 50%);
+    background-size: 10px 1.5px;
+    background-repeat: repeat-x;
+    height: 1.5px;
   }
   .text-balance {
     text-wrap: balance;
@@ -108,4 +146,36 @@
     opacity: 1;
     transform: none;
   }
+}
+
+/* Event photos fade and sharpen in when they load. */
+.photo-in {
+  animation: photo-in 600ms var(--ease-out) both;
+}
+@keyframes photo-in {
+  from {
+    opacity: 0;
+    filter: blur(12px);
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+}
+
+/* Route change: content rises in a touch. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.page-in {
+  animation: page-in 320ms var(--ease-out) both;
 }

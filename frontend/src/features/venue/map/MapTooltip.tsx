@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 
-/** A small glass card that follows the pointer over the canvas. */
+/** A small bg-surface card that follows the pointer over the canvas. */
 export function MapTooltip({
   x,
   y,
@@ -22,7 +22,7 @@ export function MapTooltip({
     <div
       role="tooltip"
       className={cn(
-        'pointer-events-none absolute z-20 max-w-[250px] rounded-xl border bg-glass px-3 py-2 text-sm shadow-2 backdrop-blur-md',
+        'pointer-events-none absolute z-20 max-w-[250px] rounded-xl border bg-surface px-3 py-2 text-sm shadow-2',
         tone === 'error' ? 'border-err/50' : 'border-line',
       )}
       style={{

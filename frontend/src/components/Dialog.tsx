@@ -20,7 +20,7 @@ function Overlay() {
   return (
     <RDialog.Overlay asChild forceMount>
       <motion.div
-        className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[3px]"
+        className="fixed inset-0 z-50 bg-black/55"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -79,7 +79,7 @@ export function Dialog({
                 }}
                 transition={reduced ? { duration: dur.base } : springSoft}
               >
-                <RDialog.Title className="pr-8 font-display text-2xl font-semibold tracking-tight">
+                <RDialog.Title className="pr-8 text-2xl font-semibold tracking-tight">
                   {title}
                 </RDialog.Title>
                 {description ? (
@@ -138,7 +138,7 @@ export function Drawer({
                   <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line" />
                 )}
                 <div className="border-b border-line p-6">
-                  <RDialog.Title className="pr-8 font-display text-xl font-semibold">
+                  <RDialog.Title className="pr-8 text-xl font-semibold tracking-tight">
                     {title}
                   </RDialog.Title>
                   {description ? (

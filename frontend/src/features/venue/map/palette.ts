@@ -13,6 +13,8 @@ export interface MapPalette {
   ink: string
   inkDim: string
   brand: string
+  /** Seats you picked. */
+  mine: string
   ok: string
   warn: string
   err: string
@@ -68,6 +70,7 @@ function read(): MapPalette {
     ink: v('--ink'),
     inkDim: v('--ink-dim'),
     brand: v('--brand'),
+    mine: v('--mine'),
     ok: v('--ok'),
     warn: v('--warn'),
     err: v('--err'),

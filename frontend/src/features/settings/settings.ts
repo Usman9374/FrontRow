@@ -11,7 +11,8 @@ interface SettingsState {
   setMotionOff: (off: boolean) => void
 }
 
-export const SETTINGS_KEY = 'frontrow.settings'
+/** v2: light became the default theme, so earlier saved settings start fresh. */
+export const SETTINGS_KEY = 'frontrow.settings.v2'
 
 function apply(theme: Theme, motionOff: boolean) {
   const root = document.documentElement
@@ -22,7 +23,7 @@ function apply(theme: Theme, motionOff: boolean) {
 export const useSettings = create<SettingsState>()(
   persist(
     (set, get) => ({
-      theme: 'dark',
+      theme: 'light',
       motionOff: false,
       setTheme: (theme) => set({ theme }),
       toggleTheme: () => set({ theme: get().theme === 'dark' ? 'light' : 'dark' }),

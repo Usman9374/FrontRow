@@ -26,20 +26,20 @@ export function Tabs({
   const layoutId = useId()
   return (
     <RTabs.Root value={value} onValueChange={onValueChange} className={className}>
-      <RTabs.List className="inline-flex rounded-xl border border-line bg-surface p-1">
+      <RTabs.List className="inline-flex rounded-full bg-surface-3 p-1">
         {items.map((it) => (
           <RTabs.Trigger
             key={it.value}
             value={it.value}
             className={cn(
-              'relative h-8 rounded-lg px-3.5 text-sm font-medium transition-colors',
+              'relative h-8 rounded-full px-4 text-sm font-medium transition-colors',
               value === it.value ? 'text-ink' : 'text-ink-dim hover:text-ink',
             )}
           >
             {value === it.value && (
               <motion.span
                 layoutId={layoutId}
-                className="absolute inset-0 rounded-lg bg-surface-2 shadow-1"
+                className="absolute inset-0 rounded-full bg-surface shadow-1"
                 transition={springSoft}
               />
             )}

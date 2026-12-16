@@ -51,9 +51,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       {label && <Label htmlFor={inputId}>{label}</Label>}
       <div
         className={cn(
-          'group flex h-11 items-center gap-2 rounded-xl border bg-surface px-3 transition-colors',
+          'group flex h-11 items-center gap-2 rounded-2xl border bg-surface px-3.5 transition-colors',
           'focus-within:border-brand focus-within:shadow-[0_0_0_4px_var(--brand-glow)]',
-          error ? 'border-err' : 'border-line hover:border-ink-dim/50',
+          error ? 'border-err' : 'border-line hover:border-line-strong',
         )}
       >
         {leading && <span className="text-ink-dim">{leading}</span>}

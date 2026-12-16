@@ -53,7 +53,7 @@ function ChartTooltip({
 }) {
   if (!active || !payload?.length) return null
   return (
-    <div className="rounded-xl border border-line bg-surface/95 px-3 py-2 text-xs shadow-2 backdrop-blur">
+    <div className="rounded-xl border border-line bg-surface px-3 py-2 text-xs shadow-2">
       <p className="mb-1 font-medium">
         {typeof label === 'string' && /^\d{4}-/.test(label) ? shortDay(label) : String(label ?? '')}
       </p>
